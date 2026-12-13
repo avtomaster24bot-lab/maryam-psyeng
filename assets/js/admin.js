@@ -24,12 +24,12 @@
   $("#out").onclick = (e) => { e.preventDefault(); sessionStorage.removeItem("mm_m"); location.reload(); };
   if (sessionStorage.getItem("mm_m")) { $("#mk").value = sessionStorage.getItem("mm_m"); $("#mf").requestSubmit(); }
 
-  async function persist() { access.payload = await V.encryptJSON(cek, data); await V.refreshScoped(access, cek, data); access.updated = new Date().toISOString(); LS("draft", JSON.stringify(access)); dirty(true); }
+  async function persist() { await V.syncItems(access, data); access.payload = await V.encryptJSON(cek, data); await V.refreshScoped(access, cek, data); access.updated = new Date().toISOString(); LS("draft", JSON.stringify(access)); dirty(true); }
 
   function init() {
     $$("#tabs button").forEach((b) => b.onclick = () => { $$("#tabs button").forEach((x) => x.classList.toggle("on", x === b)); $$(".pane").forEach((p) => p.classList.toggle("on", p.id === "p-" + b.dataset.p)); if (b.dataset.p === "stories") drawStory(); });
     if (LS("dirty")) dirty(true);
-    renderKeys(); renderEthers(); renderPlan(); initGen(); initStories(); initVideo(); initPub(); initStore(); renderQueue();
+    renderKeys(); renderIssued(); renderEthers(); renderPlan(); initGen(); initStories(); initVideo(); initPub(); initStore(); renderQueue();
   }
 
   /* ---------- ключи ---------- */
@@ -45,15 +45,53 @@
   }
   function bindKC(root) { root.querySelectorAll(".kc").forEach((b) => b.onclick = () => { copy(root.querySelector(".cmsg").value); toast("Скопировано"); }); }
   function expiry() { if ($("#kDate").value) return $("#kDate").value; const d = +$("#kDays").value; if (!d) return null; const t = new Date(); t.setDate(t.getDate() + d); return t.toISOString().slice(0, 10); }
+  /* ---- мгновенные ключи MM2: работают сразу, без публикации ---- */
+  const journal = () => { try { return JSON.parse(LS("issued2") || "[]"); } catch (_) { return []; } };
+  const saveJournal = (x) => LS("issued2", JSON.stringify(x.slice(0, 500)));
+  const link2 = (key) => SITE + "baza.html?key=" + encodeURIComponent(key);
+  function clientMsg2(rec) {
+    return "🤍 Здравствуйте! Ваш доступ к записям эфиров Мариам Микаэлян открыт.\n\n👉 Войти в базу (просто нажмите):\n" + link2(rec.key) + "\n\n" +
+      (rec.mode === "sel" ? scopeLines({ scope: rec.ids }) : "📚 Открыты все эфиры базы.\n") + (rec.expires ? "⏳ Действует до: " + new Date(rec.expires).toLocaleDateString("ru-RU") + "\n" : "") +
+      "\n🔑 Ваш ключ (если ссылка не открылась — вставьте его на странице входа):\n" + rec.key + "\n\nПожалуйста, не передавайте ключ третьим лицам — записи являются авторским материалом. Приятного просмотра! 💞";
+  }
+  function keyCard2(rec) {
+    const msg = clientMsg2(rec);
+    return '<div class="note ok" style="margin-bottom:10px">✅ Ключ уже работает — публиковать не нужно!</div><div class="keybox" style="font-size:14px;word-break:break-all;text-align:left">' + esc(rec.key) + '</div>' +
+      '<div class="row" style="margin-top:10px"><a class="btn btn-gold btn-sm" target="_blank" rel="noopener" href="' + esc(link2(rec.key)) + '" id="kOpen">Открыть ссылку и проверить ↗</a></div>' +
+      '<label style="margin-top:12px;display:block">Сообщение клиенту</label><textarea class="cmsg" style="min-height:200px">' + esc(msg) + '</textarea><div class="row"><button class="btn btn-plum btn-sm kc">📋 Скопировать сообщение</button><a class="btn btn-ghost btn-sm" target="_blank" href="https://t.me/share/url?url=' + encodeURIComponent(link2(rec.key)) + "&text=" + encodeURIComponent(msg) + '">Отправить в Telegram</a></div>';
+  }
+  async function publishedAccess() { return (await fetch(C.accessFile + "?v=" + Date.now(), { cache: "no-store" })).json(); }
   $("#kGen").onclick = async () => {
-    const key = V.genKey("MM"), meta = { label: $("#kLabel").value || "Клиент", role: "viewer", expires: expiry() };
-    let entry;
-    if (scMode === "all") entry = await V.wrap(cek, key, meta);
-    else { const ids = selIds(); if (!ids.length) { $("#scHint").style.display = ""; $("#scBox").scrollIntoView({ behavior: "smooth", block: "center" }); return; }
-      entry = await V.wrapScoped(cek, key, meta, ids, data); }
-    access.keys.push(entry); const iss = issued(); iss[entry.id] = key; LS("issued", JSON.stringify(iss)); await persist();
-    $("#kOut").innerHTML = keyCard(key, entry); bindKC($("#kOut")); renderKeys(); $("#kLabel").value = ""; $("#scHint").style.display = "none";
+    const label = $("#kLabel").value.trim() || "Клиент", expires = expiry(); let key, rec;
+    $("#kGen").disabled = true;
+    try {
+      const pub = await publishedAccess();
+      if (scMode === "all") { key = await V.makeKey2({ mode: 1, cek, expires }); rec = { mode: "all" }; }
+      else {
+        const ids = selIds(); if (!ids.length) { $("#scHint").style.display = ""; $("#scBox").scrollIntoView({ behavior: "smooth", block: "center" }); return; }
+        if (ids.length > 255) { toast("Максимум 255 эфиров в одном ключе — выберите «Все эфиры»"); return; }
+        const miss = ids.filter((id) => !(pub.itemOrder || []).includes(id) || !(pub.items || {})[id] || !(data.etherKeys || {})[id]);
+        if (miss.length) { $("#kOut").innerHTML = '<div class="note">Эти эфиры ещё не опубликованы на сайте: ' + esc(miss.map((id) => (data.ethers.find((e) => e.id === id) || {}).title || id).join(", ")) + '. Нажмите «Опубликовать» во вкладке «Публикация», затем сгенерируйте ключ.</div>'; return; }
+        key = await V.makeKey2({ mode: 2, expires, entries: ids.map((id) => ({ idx: pub.itemOrder.indexOf(id), ek: V.unb64(data.etherKeys[id]) })) }); rec = { mode: "sel", ids };
+      }
+      const chk = await V.open(pub, key, "viewer");
+      if (!chk.data) { $("#kOut").innerHTML = '<div class="note">Ключ не прошёл самопроверку на опубликованной базе. Опубликуйте изменения и попробуйте снова.</div>'; return; }
+      Object.assign(rec, { key, tid: V.peek2(key).tid, label, expires, created: new Date().toISOString().slice(0, 10) });
+      const jn = journal(); jn.unshift(rec); saveJournal(jn);
+      $("#kOut").innerHTML = keyCard2(rec); bindKC($("#kOut")); renderIssued(); $("#kLabel").value = ""; $("#scHint").style.display = "none";
+    } finally { $("#kGen").disabled = false; }
   };
+  function renderIssued() {
+    const jn = journal(), rev = new Set(access.revoked || []);
+    $("#iTable").innerHTML = jn.length ? "<tr><th>Кому</th><th>Доступ</th><th>Выдан</th><th>До</th><th></th></tr>" + jn.map((r, i) => {
+      const t = r.mode === "sel" ? scopeTitles({ scope: r.ids }) : [];
+      const acc = r.mode === "sel" ? '<span class="tag" style="background:#E9D3A0" title="' + esc(t.join("\n")) + '">' + r.ids.length + " " + plural(r.ids.length, "эфир", "эфира", "эфиров") + "</span><br><small>" + esc(t.slice(0, 2).join(", ") + (t.length > 2 ? " и др." : "")) + "</small>" : '<span class="tag">Все эфиры</span>';
+      const st = rev.has(r.tid) ? ' <span class="tag" style="background:#fde2e2">отозван</span>' : r.expires && new Date(r.expires + "T23:59:59") < new Date() ? ' <span class="tag" style="background:#fde2e2">истёк</span>' : "";
+      return "<tr><td>" + esc(r.label) + st + "</td><td>" + acc + "</td><td>" + esc(r.created) + "</td><td>" + (r.expires || "∞") + '</td><td style="white-space:nowrap"><button class="btn btn-ghost btn-sm" data-im="' + i + '">📋 Сообщение</button> <a class="btn btn-ghost btn-sm" target="_blank" rel="noopener" href="' + esc(link2(r.key)) + '">Открыть ↗</a> ' + (rev.has(r.tid) ? "" : '<button class="btn btn-ghost btn-sm" data-ir="' + i + '" title="Отзыв вступит в силу после «Опубликовать»">Отозвать</button>') + "</td></tr>";
+    }).join("") : '<tr><td style="color:var(--muted)">Пока ключей не выдавалось (журнал хранится в этом браузере).</td></tr>';
+    $$("#iTable [data-im]").forEach((b) => b.onclick = () => { copy(clientMsg2(journal()[+b.dataset.im])); toast("Сообщение клиенту скопировано"); });
+    $$("#iTable [data-ir]").forEach((b) => b.onclick = async () => { const r = journal()[+b.dataset.ir]; if (!confirm("Отозвать ключ «" + r.label + "»? Отзыв заработает после публикации базы.")) return; access.revoked = Array.from(new Set((access.revoked || []).concat(r.tid))); await persist(); renderIssued(); toast("Ключ будет отозван после «Опубликовать»"); });
+  }
   $("#kRotate").onclick = async () => {
     if (!confirm("Отозвать ВСЕ клиентские ключи и создать новый общий?")) return;
     access.keys = access.keys.filter((k) => k.role === "admin");

@@ -22,9 +22,10 @@
 <div id="scBox" style="display:none;margin-bottom:12px"><div class="row" style="align-items:center"><button type="button" class="btn btn-ghost btn-sm" id="scPickAll" style="flex:0">Выбрать все</button><button type="button" class="btn btn-ghost btn-sm" id="scNone" style="flex:0">Снять все</button><b id="scCount" style="text-align:right">Выбрано: 0</b></div>
 <div id="scList" style="max-height:340px;overflow:auto;border:1.5px solid rgba(46,26,54,.12);border-radius:14px;padding:10px 14px;background:#fff"></div></div>
 <div id="scHint" class="note" style="display:none;margin-bottom:12px">Отметьте галочкой хотя бы один эфир — ключ откроет только отмеченные.</div>
-<button class="btn btn-gold" id="kGen">Сгенерировать ключ</button><div id="kOut" style="margin-top:16px"></div></div>
+<button class="btn btn-gold" id="kGen">Сгенерировать ключ</button><p style="font-size:13px;color:var(--muted);margin:8px 0 0">⚡ Ключ и ссылка начинают работать сразу — публиковать ничего не нужно.</p><div id="kOut" style="margin-top:16px"></div></div>
 <div class="card"><h3>Сменить общий ключ</h3><p style="color:var(--muted)">Отзывает <b>все</b> клиентские ключи и создаёт один новый общий ключ (например, раз в месяц). Мастер-ключ сохраняется.</p><input id="rLabel" placeholder="Метка, напр.: Общий ключ — январь"><button class="btn btn-plum" id="kRotate">Сменить общий ключ</button><div id="rOut" style="margin-top:16px"></div></div>
-</div><div class="card" style="margin-top:22px"><h3>Действующие ключи</h3><div style="overflow:auto"><table id="kTable"></table></div><p style="font-size:13px;color:var(--muted)">Ключи хранятся только в зашифрованном виде. Сам ключ показывается один раз (и сохраняется в журнале этого браузера).</p></div></div>
+</div><div class="card" style="margin-top:22px"><h3>Выданные ключи</h3><div style="overflow:auto"><table id="iTable"></table></div><p style="font-size:13px;color:var(--muted)">Журнал выданных ключей хранится в этом браузере. Ключи работают сразу и не требуют публикации.</p></div>
+<div class="card" style="margin-top:22px"><h3>Постоянные ключи (мастер-ключ и общий ключ базы)</h3><div style="overflow:auto"><table id="kTable"></table></div><p style="font-size:13px;color:var(--muted)">Ключи хранятся только в зашифрованном виде. Сам ключ показывается один раз (и сохраняется в журнале этого браузера).</p></div></div>
 
 <div class="pane" id="p-ethers"><div class="grid g2" style="grid-template-columns:1.3fr 1fr">
 <div class="card"><div class="row"><h3 style="margin:0">Эфиры</h3><select id="eFilter" style="max-width:240px;margin:0"></select></div><div style="overflow:auto;max-height:640px"><table id="eTable"></table></div></div>
@@ -71,7 +72,7 @@
 <div class="keybox mono" id="vCmd" style="font-size:14px;text-align:left;white-space:pre-wrap"></div><p style="font-size:14px">Пакетно: <span class="mono">./scripts/process_video.sh --batch raw/ ready/ --start 45 --end 30</span>. Подробно — <a href="https://github.com/avtomaster24bot-lab/maryam-psyeng/blob/main/scripts/README-video.md" target="_blank">инструкция</a>.</p></div></div>
 
 <div class="pane" id="p-pub"><div class="grid g2">
-<div class="card"><h3>Опубликовать изменения базы</h3><p>Изменения ключей и эфиров записываются в <span class="mono">data/access.json</span> (зашифровано).</p>
+<div class="card"><h3>Опубликовать изменения базы</h3><div class="note" style="margin-bottom:10px">Публикация нужна, только если вы добавили или изменили <b>сами эфиры</b>, отозвали ключ или сменили мастер-ключ. Для выдачи ключей клиентам публиковать ничего не нужно.</div><p>Изменения ключей и эфиров записываются в <span class="mono">data/access.json</span> (зашифровано).</p>
 <div class="row"><button class="btn btn-gold" id="pPub">🚀 Опубликовать на GitHub</button><button class="btn btn-ghost" id="pDl">⬇️ Скачать access.json</button></div><div id="pMsg" style="margin-top:12px"></div>
 <p style="font-size:13px;color:var(--muted)">Без токена: скачайте файл и загрузите его в репозиторий в папку <span class="mono">data/</span> (Add file → Upload files). Сайт обновится за 1–2 минуты.</p></div>
 <div class="card"><h3>Настройки (хранятся только в этом браузере)</h3>

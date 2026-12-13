@@ -9,9 +9,9 @@
     $("#kbtn").disabled = true; $("#kbtn").textContent = "Проверяем…";
     try {
       const acc = await loadAccess(); const r = await V.open(acc, key, "viewer");
-      if (r.data) { data = r.data; if ($("#remember").checked || silent) localStorage.setItem(SK, key); show(r.entry, r.scoped); return; }
+      if (r.data) { data = r.data; delete data.etherKeys; if ($("#remember").checked || silent) localStorage.setItem(SK, key); show(r.entry, r.scoped); return; }
       localStorage.removeItem(SK);
-      if (!silent) $("#kerr").innerHTML = '<div class="note">' + (r.error === "expired" ? "Срок действия ключа истёк. Напишите Мариам для продления — она пришлёт новый ключ." : "Ключ не подошёл. Проверьте написание или запросите новый ключ у Мариам — ключи периодически меняются.") + "</div>";
+      if (!silent) $("#kerr").innerHTML = '<div class="note">' + (r.error === "expired" ? "Срок действия ключа истёк. Напишите Мариам для продления — она пришлёт новый ключ." : r.error === "revoked" ? "Этот ключ отозван. Напишите Мариам, если считаете, что это ошибка." : "Ключ не подошёл. Проверьте написание или запросите новый ключ у Мариам — ключи периодически меняются.") + "</div>";
     } catch (e) { $("#kerr").innerHTML = '<div class="note">Не удалось загрузить базу. Обновите страницу.</div>'; }
     finally { $("#kbtn").disabled = false; $("#kbtn").textContent = "Открыть базу"; }
   }

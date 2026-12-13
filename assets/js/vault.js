@@ -55,7 +55,74 @@
     }
   }
   /* Открыть базу ключом. role: "viewer" | "admin" | undefined(любой) */
+  /* ================= v2: мгновенные самодостаточные ключи MM2-… =================
+     Каждый эфир зашифрован своим 128-битным ключом ek: access.items[id] = AES-GCM(ek, эфир).
+     ek хранятся только в зашифрованном общем payload (data.etherKeys). Ключ MM2 несёт в себе:
+       полный доступ (mode 1): [02][01][expDays u16][tid 4B][rawCEK 16|32B]
+       выбранные эфиры (mode 2): [02][02][expDays u16][tid 4B][count 1B] + count × [idx u16][ek 16B]
+     idx — позиция эфира в access.itemOrder (позиции не меняются). Публиковать ничего не нужно. */
+  const EPOCH = Date.UTC(2025, 0, 1), DAY = 864e5;
+  const b64u = (bytes) => b64(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const unb64u = (s) => { s = s.replace(/-/g, "+").replace(/_/g, "/"); while (s.length % 4) s += "="; return unb64(s); };
+  const hex = (u) => Array.from(u, (x) => x.toString(16).padStart(2, "0")).join("");
+  const expToDays = (iso) => iso ? Math.max(1, Math.round((Date.parse(iso + "T00:00:00Z") - EPOCH) / DAY)) : 0;
+  const daysToExp = (d) => d ? new Date(EPOCH + d * DAY).toISOString().slice(0, 10) : null;
+  const ekKey = (raw, use) => C.subtle.importKey("raw", raw, "AES-GCM", false, [use]);
+  /* поддерживать поштучно зашифрованные эфиры (вызывать перед шифрованием payload) */
+  async function syncItems(access, data) {
+    data.etherKeys = data.etherKeys || {}; access.itemOrder = access.itemOrder || []; const items = {};
+    for (const e of data.ethers || []) {
+      if (!data.etherKeys[e.id]) data.etherKeys[e.id] = b64(rnd(16));
+      if (!access.itemOrder.includes(e.id)) access.itemOrder.push(e.id);
+      const iv = rnd(12), k = await ekKey(unb64(data.etherKeys[e.id]), "encrypt");
+      items[e.id] = { iv: b64(iv), ct: b64(await C.subtle.encrypt({ name: "AES-GCM", iv }, k, enc.encode(JSON.stringify(e)))) };
+    }
+    const live = new Set((data.ethers || []).map((e) => e.id));
+    Object.keys(data.etherKeys).forEach((id) => { if (!live.has(id)) delete data.etherKeys[id]; });
+    access.items = items; access.topicsMeta = (data.topics || []).map((t) => ({ id: t.id, icon: t.icon, title: t.title }));
+    access.revoked = access.revoked || []; access.v = 2;
+  }
+  /* создать ключ MM2. o: { mode: 1, cek, expires } | { mode: 2, entries: [{ idx, ek(Uint8Array) }], expires } */
+  async function makeKey2(o) {
+    const d = expToDays(o.expires), tid = rnd(4); let body;
+    if (o.mode === 1) { const raw = new Uint8Array(await C.subtle.exportKey("raw", o.cek)); body = new Uint8Array(8 + raw.length); body.set(raw, 8); }
+    else { const n = o.entries.length; if (!n || n > 255) throw new Error("1–255 эфиров"); body = new Uint8Array(9 + 18 * n); body[8] = n;
+      o.entries.forEach((x, i) => { const p = 9 + 18 * i; body[p] = x.idx >> 8; body[p + 1] = x.idx & 255; body.set(x.ek, p + 2); }); }
+    body[0] = 2; body[1] = o.mode; body[2] = d >> 8; body[3] = d & 255; body.set(tid, 4);
+    return "MM2-" + b64u(body);
+  }
+  const clean2 = (key) => String(key || "").replace(/\s+/g, "");
+  const isKey2 = (key) => /^MM2-/.test(clean2(key));
+  function peek2(key) { try { const b = unb64u(clean2(key).slice(4)); if (b[0] !== 2) return null; const d = (b[2] << 8) | b[3];
+    return { mode: b[1], tid: hex(b.slice(4, 8)), expires: daysToExp(d), count: b[1] === 2 ? b[8] : null }; } catch (_) { return null; } }
+  async function open2(access, key) {
+    let b; try { b = unb64u(clean2(key).slice(4)); } catch (_) { return { error: "invalid" }; }
+    if (b.length < 9 || b[0] !== 2) return { error: "invalid" };
+    const mode = b[1], days = (b[2] << 8) | b[3], tid = hex(b.slice(4, 8)), expires = daysToExp(days);
+    const entry = { label: mode === 1 ? "Полный доступ" : "Персональный доступ", expires, tid, v: 2 };
+    if ((access.revoked || []).includes(tid)) return { error: "revoked", entry };
+    if (days && Date.now() > EPOCH + (days + 1) * DAY) return { error: "expired", entry };
+    try {
+      if (mode === 1) {
+        const raw = b.slice(8); if (raw.length !== 16 && raw.length !== 32) return { error: "invalid" };
+        const data = await decryptJSON(await importCEK(raw), access.payload); delete data.etherKeys;
+        return { data, scope: "all", scoped: false, entry };
+      }
+      if (mode === 2) {
+        const n = b[8]; if (!n || b.length !== 9 + 18 * n) return { error: "invalid" };
+        const ethers = [];
+        for (let i = 0; i < n; i++) { const p = 9 + 18 * i, idx = (b[p] << 8) | b[p + 1], id = (access.itemOrder || [])[idx], it = id && access.items && access.items[id];
+          if (!it) continue; const k = await ekKey(b.slice(p + 2, p + 18), "decrypt");
+          ethers.push(JSON.parse(dec.decode(await C.subtle.decrypt({ name: "AES-GCM", iv: unb64(it.iv) }, k, unb64(it.ct))))); }
+        if (!ethers.length) return { error: "invalid" };
+        const tp = new Set(ethers.map((e) => e.topic));
+        return { data: { topics: (access.topicsMeta || []).filter((t) => tp.has(t.id)), ethers }, scope: ethers.map((e) => e.id), scoped: true, entry };
+      }
+    } catch (_) {}
+    return { error: "invalid" };
+  }
   async function open(access, key, role) {
+    if (isKey2(key)) return role === "admin" ? { error: "invalid" } : open2(access, key);
     const id = await kid(key);
     const cands = access.keys.filter((e) => e.kid === id && (!role || e.role === role || (role === "viewer" && e.role === "admin")));
     for (const e of cands) {
@@ -64,5 +131,5 @@
     }
     return { error: "invalid" };
   }
-  root.MMVault = { subset, wrapScoped, refreshScoped, b64, unb64, norm, kid, newCEK, wrap, unwrap, encryptJSON, decryptJSON, genKey, isExpired, open };
+  root.MMVault = { syncItems, makeKey2, peek2, isKey2, open2, expToDays, daysToExp, subset, wrapScoped, refreshScoped, b64, unb64, norm, kid, newCEK, wrap, unwrap, encryptJSON, decryptJSON, genKey, isExpired, open };
 })(typeof window !== "undefined" ? window : globalThis);
