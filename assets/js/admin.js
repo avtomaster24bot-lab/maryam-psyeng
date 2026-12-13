@@ -9,6 +9,7 @@
   function dirty(on) { $("#dirty").style.display = on ? "" : "none"; if (on) LS("dirty", "1"); }
 
   /* ---------- вход ---------- */
+  $("#mkToggle").onclick = () => { const i = $("#mk"), show = i.type === "password"; i.type = show ? "text" : "password"; $("#mkToggle").textContent = show ? "🙈" : "👁️"; $("#mkToggle").title = show ? "Скрыть ключ" : "Показать ключ"; i.focus(); };
   $("#mf").onsubmit = async (e) => {
     e.preventDefault(); $("#mbtn").textContent = "Проверяем…";
     try {
