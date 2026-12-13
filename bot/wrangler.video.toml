@@ -1,0 +1,15 @@
+# Деплой из командной строки (необязательно, можно вставить код в панели Cloudflare):
+#   npm i -g wrangler && wrangler login
+#   wrangler r2 bucket create maryam-videos
+#   wrangler secret put UPLOAD_SECRET --config bot/wrangler.video.toml
+#   wrangler deploy --config bot/wrangler.video.toml
+name = "maryam-video"
+main = "video-worker.js"
+compatibility_date = "2024-11-01"
+
+[[r2_buckets]]
+binding = "VIDEOS"
+bucket_name = "maryam-videos"
+
+[vars]
+ALLOWED_ORIGIN = "https://avtomaster24bot-lab.github.io"

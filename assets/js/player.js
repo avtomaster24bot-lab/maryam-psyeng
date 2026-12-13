@@ -9,7 +9,7 @@ window.MMPlayer = (function () {
     if ((m = src.match(/kinescope\.io\/(?:embed\/)?([\w]+)/))) return { kind: "iframe", url: "https://kinescope.io/embed/" + m[1] };
     if ((m = src.match(/drive\.google\.com\/file\/d\/([\w-]+)/))) return { kind: "iframe", url: "https://drive.google.com/file/d/" + m[1] + "/preview" };
     if (/teleboss\.ru\/play\//.test(src)) return { kind: "iframe", url: src, external: src };
-    if (/\.(mp4|webm|m4v|mov|ogg)(\?|$)/i.test(src) || /^assets\//.test(src) || /^videos\//.test(src)) return { kind: "video", url: src };
+    if (/\.(mp4|webm|m4v|mov|ogg)(\?|$)/i.test(src) || /\/v\/[a-z0-9]{12,}\//i.test(src) || /^assets\//.test(src) || /^videos\//.test(src)) return { kind: "video", url: src };
     return { kind: "iframe", url: src, external: src };
   }
   function seconds(t) { return String(t).split(":").reduce((a, x) => a * 60 + (+x || 0), 0); }

@@ -29,7 +29,7 @@
   function init() {
     $$("#tabs button").forEach((b) => b.onclick = () => { $$("#tabs button").forEach((x) => x.classList.toggle("on", x === b)); $$(".pane").forEach((p) => p.classList.toggle("on", p.id === "p-" + b.dataset.p)); if (b.dataset.p === "stories") drawStory(); });
     if (LS("dirty")) dirty(true);
-    renderKeys(); renderEthers(); renderPlan(); initGen(); initStories(); initVideo(); initPub(); renderQueue();
+    renderKeys(); renderEthers(); renderPlan(); initGen(); initStories(); initVideo(); initPub(); initStore(); renderQueue();
   }
 
   /* ---------- ключи ---------- */
@@ -197,6 +197,78 @@
     const b64 = btoa(unescape(encodeURIComponent(text)));
     const r = await fetch(url, { method: "PUT", headers: h, body: JSON.stringify({ message: msg, content: b64, sha, branch: C.github.branch }) });
     if (!r.ok) throw new Error("GitHub: " + r.status + " " + (await r.text()).slice(0, 200)); return r.json();
+  }
+  /* ---------- хранилище видео (Cloudflare R2 через bot/video-worker.js) ---------- */
+  const vcfg = () => ({ url: (LS("vurl") || "").replace(/\/+$/, ""), key: LS("vkey") });
+  const fmtMB = (b) => (b / 1048576).toFixed(b > 1e8 ? 0 : 1) + " МБ";
+  let upAbort = null;
+  function storeBanner() { const c = vcfg(); $("#upNoCfg").style.display = c.url && c.key ? "none" : ""; }
+  async function vfetch(path, opt) { const c = vcfg(); opt = opt || {}; opt.headers = Object.assign({ "X-Upload-Secret": c.key }, opt.headers || {}); const r = await fetch(c.url + path, opt); return r; }
+  function xhrPut(url, body, headers, onProg, signal) {
+    return new Promise((res, rej) => {
+      const x = new XMLHttpRequest(); x.open("PUT", url); Object.entries(headers).forEach(([k, v]) => x.setRequestHeader(k, v));
+      x.upload.onprogress = (e) => e.lengthComputable && onProg(e.loaded);
+      x.onload = () => x.status >= 200 && x.status < 300 ? res(JSON.parse(x.responseText || "{}")) : rej(new Error("HTTP " + x.status + " " + (x.responseText || "").slice(0, 120)));
+      x.onerror = () => rej(new Error("сеть")); x.onabort = () => rej(new Error("отменено"));
+      if (signal) signal.addEventListener("abort", () => x.abort()); x.send(body);
+    });
+  }
+  async function uploadFile(file) {
+    const c = vcfg(), CH = 25 * 1048576, SMALL = 40 * 1048576, ac = new AbortController(); upAbort = ac;
+    const H = { "X-Upload-Secret": c.key }, ct = file.type && file.type.startsWith("video/") ? file.type : "video/mp4";
+    $("#upProg").style.display = ""; $("#upDone").innerHTML = ""; $("#eUpload").disabled = true;
+    const prog = (loaded, status) => { const p = Math.min(100, Math.round(loaded / file.size * 100)); $("#upBar").style.width = p + "%"; $("#upTxt").textContent = p + "% • " + fmtMB(Math.min(loaded, file.size)) + " из " + fmtMB(file.size) + (status ? " • " + status : ""); };
+    try {
+      let out;
+      if (file.size <= SMALL) {
+        prog(0, "загрузка…"); out = await xhrPut(c.url + "/upload?name=" + encodeURIComponent(file.name), file, Object.assign({ "Content-Type": ct }, H), (l) => prog(l, "загрузка…"), ac.signal);
+      } else {
+        const cr = await vfetch("/mp/create", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: file.name, contentType: ct }), signal: ac.signal }); if (!cr.ok) throw new Error("create: HTTP " + cr.status);
+        const { uploadId, key } = await cr.json(), parts = [], total = Math.ceil(file.size / CH); let done = 0;
+        try {
+          for (let n = 1; n <= total; n++) {
+            const blob = file.slice((n - 1) * CH, Math.min(file.size, n * CH)); let part, tries = 0;
+            while (true) { try { part = await xhrPut(c.url + "/mp/part?uploadId=" + encodeURIComponent(uploadId) + "&key=" + encodeURIComponent(key) + "&partNumber=" + n, blob, H, (l) => prog(done + l, "часть " + n + " из " + total), ac.signal); break; }
+              catch (e) { if (ac.signal.aborted || ++tries >= 3) throw e; prog(done, "повтор части " + n + "…"); await new Promise((r) => setTimeout(r, 1500 * tries)); } }
+            parts.push({ partNumber: part.partNumber, etag: part.etag }); done += blob.size; prog(done, "часть " + n + " из " + total);
+          }
+          prog(file.size, "склеиваем файл…");
+          const cm = await vfetch("/mp/complete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ uploadId, key, parts }) }); if (!cm.ok) throw new Error("complete: HTTP " + cm.status); out = await cm.json();
+        } catch (e) { try { await vfetch("/mp/abort", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ uploadId, key }) }); } catch (_) {} throw e; }
+      }
+      prog(file.size, "готово"); $("#eForm").src.value = out.url; if (!$("#eForm").title.value) $("#eForm").title.value = file.name.replace(/\.[^.]+$/, "");
+      $("#upDone").innerHTML = '<div class="note ok" style="margin-top:10px">✅ Видео загружено и привязано к эфиру — нажмите «Сохранить» ниже.</div><video src="' + esc(out.url) + '" controls playsinline preload="metadata" style="width:100%;margin-top:10px;border-radius:12px;background:#000;max-height:260px"></video>';
+      listVideos();
+    } catch (e) { $("#upTxt").textContent = "Ошибка: " + e.message; $("#upDone").innerHTML = '<div class="note" style="margin-top:10px">Не удалось загрузить: ' + esc(e.message) + ". Проверьте подключение во вкладке «Публикация и настройки».</div>"; }
+    finally { $("#eUpload").disabled = false; upAbort = null; }
+  }
+  async function listVideos() {
+    const c = vcfg(); if (!c.url || !c.key) { $("#vlMsg").innerHTML = '<div class="note">Хранилище не подключено — настройте его во вкладке «Публикация и настройки».</div>'; $("#vlTable").innerHTML = ""; return; }
+    $("#vlMsg").textContent = "Загружаем список…";
+    try {
+      const r = await vfetch("/list"); if (r.status === 401) throw new Error("неверный секрет"); if (!r.ok) throw new Error("HTTP " + r.status); const items = await r.json();
+      $("#vlMsg").textContent = items.length ? "" : "Пока ничего не загружено.";
+      $("#vlTable").innerHTML = items.length ? "<tr><th>Файл</th><th>Размер</th><th>Загружен</th><th></th></tr>" + items.map((v) => "<tr><td>" + esc(v.name) + '<br><small class="mono" style="color:var(--muted)">' + esc(v.key) + "</small></td><td>" + fmtMB(v.size) + "</td><td>" + new Date(v.uploaded).toLocaleDateString("ru-RU") + '</td><td style="white-space:nowrap"><button type="button" class="btn btn-ghost btn-sm" data-vs="' + esc(v.url) + '">Выбрать для эфира</button> <button type="button" class="btn btn-ghost btn-sm" data-vd="' + esc(v.key) + '">🗑 Удалить</button></td></tr>').join("") : "";
+      $$("#vlTable [data-vs]").forEach((b) => b.onclick = () => { $("#eForm").src.value = b.dataset.vs; $("#eForm").scrollIntoView({ behavior: "smooth" }); toast("Ссылка подставлена в форму эфира — нажмите «Сохранить»"); });
+      $$("#vlTable [data-vd]").forEach((b) => b.onclick = async () => { if (!confirm("Удалить видеофайл из хранилища? Эфиры, привязанные к нему, перестанут воспроизводиться.")) return; const r2 = await vfetch("/v/" + b.dataset.vd.split("/").map(encodeURIComponent).join("/"), { method: "DELETE" }); toast(r2.ok ? "Файл удалён" : "Ошибка удаления: HTTP " + r2.status); listVideos(); });
+    } catch (e) { $("#vlMsg").innerHTML = '<div class="note">Не удалось получить список: ' + esc(e.message) + "</div>"; }
+  }
+  function initStore() {
+    $("#sVidUrl").value = LS("vurl"); $("#sVidKey").value = LS("vkey"); storeBanner();
+    $("#sVidToggle").onclick = () => { const i = $("#sVidKey"); i.type = i.type === "password" ? "text" : "password"; };
+    $("#sVidSave").onclick = () => { LS("vurl", $("#sVidUrl").value.trim().replace(/\/+$/, "")); LS("vkey", $("#sVidKey").value.trim()); storeBanner(); toast("Сохранено в этом браузере"); };
+    $("#sVidTest").onclick = async () => {
+      const url = $("#sVidUrl").value.trim().replace(/\/+$/, ""), key = $("#sVidKey").value.trim(), m = $("#sVidMsg"); if (!url) { m.innerHTML = '<div class="note">Введите URL воркера.</div>'; return; }
+      m.textContent = "Проверяем…";
+      try { const r = await fetch(url + "/health", { headers: { "X-Upload-Secret": key } }); const j = await r.json();
+        m.innerHTML = !j.hasBucket ? '<div class="note">Воркер отвечает, но не привязан R2-бакет VIDEOS (шаг 3 инструкции).</div>' : j.authOk === false ? '<div class="note">Воркер найден, но секрет неверный.</div>' : '<div class="note ok">✅ Подключено: воркер и бакет работают, секрет верный.</div>';
+      } catch (e) { m.innerHTML = '<div class="note">Ошибка сети: не удалось связаться с воркером. Проверьте адрес.</div>'; }
+    };
+    $("#upCfg").onclick = () => { $('#tabs [data-p="pub"]').click(); $("#vidCfgCard").scrollIntoView({ behavior: "smooth" }); };
+    $("#eUpload").onclick = () => { const f = $("#eFile").files[0]; const c = vcfg(); if (!c.url || !c.key) { storeBanner(); toast("Сначала подключите хранилище R2"); return; } if (!f) { toast("Выберите видеофайл"); return; } uploadFile(f); };
+    $("#upCancel").onclick = () => { if (upAbort) upAbort.abort(); };
+    $("#vlRefresh").onclick = listVideos;
+    $('#tabs [data-p="ethers"]').addEventListener("click", () => { storeBanner(); if (vcfg().url && !$("#vlTable").innerHTML) listVideos(); });
   }
   function initPub() {
     $("#sGh").value = LS("gh"); $("#sTok").value = LS("tok"); $("#sChat").value = LS("chat") || "@Maryam_PsyEng"; $("#sMe").value = LS("me");

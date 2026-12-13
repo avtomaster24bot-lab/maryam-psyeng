@@ -31,12 +31,20 @@
 <div class="card"><h3 id="eFormTitle">Новый эфир</h3><form id="eForm"><input type="hidden" name="id">
 <label>Название</label><input name="title" required><div class="row"><div><label>Тема</label><select name="topic" id="eTopic"></select></div><div><label>Дата</label><input type="date" name="date"></div></div>
 <label>Ссылка на видео (Телебосс /play/, YouTube, VK, Rutube, Kinescope, Google Drive или videos/файл.mp4)</label><input name="src" placeholder="https://...">
+<div id="upBox" class="note" style="margin:0 0 14px;background:#F4EEF4"><b>📤 Загрузить и сохранить видеофайл</b>
+<div id="upNoCfg" style="display:none;margin:8px 0">Хранилище видео (Cloudflare R2) ещё не подключено. <button type="button" class="btn btn-ghost btn-sm" id="upCfg">Настроить хранилище R2 →</button></div>
+<div class="row" style="margin-top:8px"><input type="file" id="eFile" accept="video/*,.mp4,.mov,.webm,.mkv" style="flex:2;margin:0"><button type="button" class="btn btn-plum btn-sm" id="eUpload" style="flex:0">Загрузить видео</button></div>
+<div id="upProg" style="display:none;margin-top:10px"><div style="height:10px;background:#e6dde9;border-radius:9px;overflow:hidden"><div id="upBar" style="height:100%;width:0;background:linear-gradient(90deg,#E9C985,#C9A45C);transition:width .2s"></div></div>
+<div class="row" style="margin-top:6px;align-items:center"><small id="upTxt"></small><button type="button" class="btn btn-ghost btn-sm" id="upCancel" style="flex:0">Отмена</button></div></div>
+<div id="upDone"></div></div>
 <label>Кратко</label><textarea name="summary"></textarea><label>Тезисы (каждый с новой строки)</label><textarea name="points"></textarea>
 <label>Таймкоды (строка: 00:00 Описание)</label><textarea name="timecodes" class="mono" placeholder="00:00 Вступление&#10;12:30 Практика"></textarea>
 <label>Материалы (строка: Название | ссылка)</label><textarea name="materials"></textarea>
 <div class="row"><button class="btn btn-gold" type="submit">Сохранить</button><button class="btn btn-ghost" type="button" id="eNew">Очистить</button></div></form>
 <hr style="border:0;border-top:1px solid #eee;margin:20px 0"><h3>Темы</h3><div id="topicList"></div><div class="row"><input id="tIcon" placeholder="🌙" style="max-width:70px;flex:0 0 70px"><input id="tTitle" placeholder="Новая тема"><button class="btn btn-ghost btn-sm" id="tAdd" style="flex:0">+ Тема</button></div></div>
-</div></div>
+</div>
+<div class="card" style="margin-top:22px"><div class="row" style="align-items:center"><h3 style="margin:0">🗂 Загруженные видео в хранилище (R2)</h3><button type="button" class="btn btn-ghost btn-sm" id="vlRefresh" style="flex:0;white-space:nowrap">Обновить список</button></div>
+<div id="vlMsg" style="margin:10px 0"></div><div style="overflow:auto"><table id="vlTable"></table></div></div></div>
 
 <div class="pane" id="p-plan"><div class="card"><h3>Контент-план на 4 недели (@Maryam_PsyEng)</h3><p style="color:var(--muted)">Построен на реальных темах канала и воронке сайта: канал → база эфиров → консультация. Нажмите «Пост», чтобы получить готовый текст.</p><div style="overflow:auto"><table id="planTable"></table></div></div></div>
 
@@ -72,6 +80,16 @@
 <label>Канал / chat_id</label><input id="sChat" value="@Maryam_PsyEng">
 <label>Chat ID Мариам для уведомлений (тест)</label><input id="sMe" placeholder="например 123456789">
 <div class="row"><button class="btn btn-plum" id="sSave">Сохранить</button><button class="btn btn-ghost" id="sTest">Тест уведомления</button></div><div id="sMsg"></div></div>
+<div class="card" id="vidCfgCard"><h3>☁️ Хранилище видео (Cloudflare R2)</h3>
+<p style="color:var(--muted);margin-top:0">Сюда загружаются эфиры прямо из админки. Бесплатно до 10 ГБ, файлы до 5 ГБ.</p>
+<label>URL видео-воркера</label><input id="sVidUrl" placeholder="https://maryam-video.xxx.workers.dev">
+<label>Секрет загрузки (UPLOAD_SECRET)</label><div style="position:relative"><input id="sVidKey" type="password" placeholder="секрет, который вы задали в Cloudflare" style="padding-right:44px"><button type="button" id="sVidToggle" aria-label="Показать секрет" style="position:absolute;right:8px;top:8px;border:0;background:none;font-size:20px;cursor:pointer">👁</button></div>
+<div class="row"><button class="btn btn-plum" id="sVidSave">Сохранить</button><button class="btn btn-ghost" id="sVidTest">Проверить подключение</button></div><div id="sVidMsg" style="margin-top:10px"></div>
+<details style="margin-top:14px"><summary>Как подключить за 5 минут (4 шага)</summary><ol style="color:var(--muted);line-height:1.7">
+<li>Зайдите на <a href="https://dash.cloudflare.com" target="_blank" rel="noopener">dash.cloudflare.com</a> (бесплатная регистрация) → <b>R2 Object Storage</b> → <b>Create bucket</b>, назовите его <span class="mono">maryam-videos</span>. (R2 попросит привязать карту для проверки, но в пределах 10 ГБ списаний нет.)</li>
+<li><b>Workers &amp; Pages → Create → Worker</b>, назовите <span class="mono">maryam-video</span>, нажмите <b>Deploy</b>, затем <b>Edit code</b> и вставьте весь код из файла <a href="https://github.com/avtomaster24bot-lab/maryam-psyeng/blob/main/bot/video-worker.js" target="_blank" rel="noopener">bot/video-worker.js</a> → <b>Deploy</b>.</li>
+<li>В воркере: <b>Settings → Bindings → Add → R2 bucket</b>: имя переменной <span class="mono">VIDEOS</span>, бакет <span class="mono">maryam-videos</span>. Затем <b>Variables and Secrets → Add → Secret</b>: <span class="mono">UPLOAD_SECRET</span> = придуманный вами длинный пароль.</li>
+<li>Скопируйте адрес воркера (вида <span class="mono">https://maryam-video.ваш-логин.workers.dev</span>) и пароль в поля выше → «Сохранить» → «Проверить подключение».</li></ol></details></div>
 <div class="card"><h3>Сменить мастер-ключ</h3><p style="color:var(--muted)">Создаёт новый мастер-ключ и удаляет старый. Обязательно сохраните новый!</p><button class="btn btn-ghost" id="mRotate">Сгенерировать новый мастер-ключ</button><div id="mOut"></div></div>
 </div></div>
 </div></main>
