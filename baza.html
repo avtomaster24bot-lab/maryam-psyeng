@@ -1,0 +1,24 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>База записей эфиров — Мариам Микаэлян</title><meta name="description" content="Закрытая база записей эфиров Мариам Микаэлян по темам. Вход по ключу доступа.">
+<meta property="og:title" content="База записей эфиров — Мариам Микаэлян"><meta property="og:description" content="Закрытая база записей эфиров Мариам Микаэлян по темам. Вход по ключу доступа."><meta property="og:image" content="assets/brand/og.png">
+<link rel="icon" href="assets/brand/favicon.svg" type="image/svg+xml"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/css/style.css"></head>
+<body>
+<header class="top"><div class="wrap"><a class="brand" href="index.html"><img src="assets/brand/logo-mark.svg" alt=""><span><b>Мариам Микаэлян</b><small>база эфиров</small></span></a>
+<nav class="menu" style="display:flex"><a href="index.html">← На сайт</a><a href="#" id="logout" style="display:none">Выйти</a></nav></div></header>
+<div id="lock" class="lockscreen"><div class="card fade" style="max-width:460px;width:92%;text-align:center">
+<img src="assets/brand/logo-mark.svg" alt="" style="width:90px;margin:0 auto 14px"><h2>Вход в базу эфиров</h2>
+<p style="color:var(--muted)">Введите персональный ключ доступа, который вы получили от Мариам после оплаты.</p>
+<form id="kf"><input id="key" autocomplete="off" placeholder="XXXX-XXXX-XXXX" style="text-align:center;font:700 18px ui-monospace,monospace;letter-spacing:.06em"><label style="display:flex;gap:8px;align-items:center;justify-content:center;font-weight:500"><input type="checkbox" id="remember" style="width:auto;margin:0" checked> запомнить на этом устройстве</label>
+<button class="btn btn-gold" style="width:100%;margin-top:12px" id="kbtn">Открыть базу</button></form><div id="kerr" style="margin-top:12px"></div>
+<p style="font-size:14px;margin-top:18px">Нет ключа? <a href="index.html#plans">Выбрать тариф</a></p></div></div>
+<main id="app" style="display:none"><section class="s" style="padding-top:40px"><div class="wrap">
+<div class="row" style="align-items:flex-end"><div><span class="eyebrow" id="who"></span><h1 style="font-size:clamp(36px,5vw,58px)">Записи эфиров</h1></div>
+<div style="flex:0 0 280px"><input id="q" placeholder="🔍 Поиск по эфирам"></div></div>
+<div class="chips" id="chips"></div>
+<div id="viewer"></div>
+<div class="grid g3" id="list"></div></div></section></main>
+<footer><div class="wrap">© <span id="yr"></span> Мариам Микаэлян. Все записи — авторский материал Мариам Микаэлян. Распространение, запись экрана и передача ключа третьим лицам запрещены.</div></footer>
+<script src="assets/js/config.js"></script><script src="assets/js/common.js"></script><script src="assets/js/vault.js"></script><script src="assets/js/player.js"></script><script src="assets/js/baza.js"></script>
+</body></html>

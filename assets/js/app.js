@@ -1,0 +1,104 @@
+/* Главная: тарифы, темы, запись, оформление заказа */
+window.App = (function () {
+  const { C, toast, notify, price, esc, orderId, copy } = window.MM;
+  const $ = (s) => document.querySelector(s);
+  document.getElementById("yr").textContent = new Date().getFullYear();
+  if (C.contacts.maxUrl) $("#maxLink").href = C.contacts.maxUrl; else $("#maxLink").remove();
+
+  /* темы */
+  $("#topics").innerHTML = C.topics.map((t) => '<div class="card topic"><div class="row" style="align-items:center"><span class="ico" style="flex:0;margin:0">' + t.icon + '</span><span class="lock">🔒 по ключу</span></div><h3>' + esc(t.title) + '</h3><p>' + esc(t.text) + '</p></div>').join("");
+
+  /* тарифы */
+  function planCard(p) {
+    const pr = price(p.price);
+    return '<div class="card plan' + (p.hot ? " hot" : "") + '"><h3>' + esc(p.title) + '</h3><div class="price' + (p.price ? "" : " tbd") + '">' + esc(pr) + '</div><small style="color:var(--muted)">' + esc(p.period) + '</small><ul>' + p.features.map((f) => "<li>" + esc(f) + "</li>").join("") + '</ul><button class="btn ' + (p.hot ? "btn-gold" : "btn-plum") + '" onclick="App.order(\'' + p.id + '\')">' + (p.group === "base" ? "Получить доступ" : "Выбрать") + "</button></div>";
+  }
+  $("#plans-base").innerHTML = C.plans.filter((p) => p.group === "base").map(planCard).join("");
+  $("#plans-consult").innerHTML = C.plans.filter((p) => p.group === "consult").map(planCard).join("");
+  $("#bookPlan").innerHTML = C.plans.filter((p) => p.group === "consult").map((p) => '<option value="' + p.id + '">' + esc(p.title) + " — " + esc(price(p.price)) + "</option>").join("");
+
+  /* ---------- оформление заказа: тариф → оплата → уведомление → ключ ---------- */
+  let cur = null;
+  const modal = $("#orderModal");
+  function setStep(n) { modal.querySelectorAll(".path span").forEach((s, i) => s.classList.toggle("on", i < n)); }
+  function order(id) {
+    cur = { plan: C.plans.find((p) => p.id === id), id: orderId() };
+    setStep(1);
+    $("#orderBody").innerHTML = '<span class="eyebrow">Шаг 1 из 3 • заявка</span><h3>' + esc(cur.plan.title) + '</h3><div class="price' + (cur.plan.price ? "" : " tbd") + '">' + esc(price(cur.plan.price)) + '</div>' +
+      '<form id="of"><label>Ваше имя</label><input name="name" required><label>Telegram (@username) или телефон</label><input name="contact" required placeholder="@username — сюда придёт ключ">' +
+      (cur.plan.id === "base-topic" ? '<label>Тема</label><select name="topic">' + C.topics.map((t) => "<option>" + esc(t.title) + "</option>").join("") + "</select>" : "") +
+      '<button class="btn btn-gold" style="width:100%">Перейти к оплате →</button></form>';
+    modal.classList.add("open");
+    $("#of").onsubmit = (e) => { e.preventDefault(); const f = new FormData(e.target); cur.name = f.get("name"); cur.contact = f.get("contact"); cur.topic = f.get("topic") || ""; payStep(); };
+  }
+  function payStep() {
+    setStep(2);
+    const P = C.payment, link = C.paymentLinks[cur.plan.id];
+    let html = '<span class="eyebrow">Шаг 2 из 3 • оплата</span><h3>Оплата: ' + esc(price(cur.plan.price)) + '</h3><p>Номер заявки: <b>' + cur.id + "</b> — укажите его в комментарии к переводу.</p>";
+    if (link) html += '<a class="btn btn-gold" style="width:100%;margin-bottom:12px" target="_blank" href="' + esc(link) + '">💳 Оплатить онлайн</a>';
+    if (P.kaspiPhone) html += '<div class="card" style="padding:16px;margin-bottom:10px"><b>Kaspi перевод</b><br><span class="mono" style="font-size:18px">' + esc(P.kaspiPhone) + "</span> " + esc(P.kaspiName) + ' <button class="btn btn-ghost btn-sm" onclick="MM.copy(\'' + esc(P.kaspiPhone) + '\');MM.toast(\'Скопировано\')">Копировать</button></div>';
+    if (P.cardRu) html += '<div class="card" style="padding:16px;margin-bottom:10px"><b>Карта / СБП</b><br><span class="mono">' + esc(P.cardRu) + "</span></div>";
+    if (!link && !P.kaspiPhone && !P.cardRu) html += '<div class="note">Реквизиты для оплаты Мариам пришлёт вам в Telegram после заявки. Нажмите кнопку ниже — заявка уйдёт ей.</div>';
+    html += '<p style="font-size:14px;color:var(--muted)">' + esc(P.note) + '</p><button class="btn btn-plum" style="width:100%" id="paid">' + (link || P.kaspiPhone || P.cardRu ? "✅ Я оплатил(а) — сообщить Мариам" : "📩 Отправить заявку Мариам") + "</button>";
+    $("#orderBody").innerHTML = html;
+    $("#paid").onclick = async () => {
+      const text = "🧾 Заявка " + cur.id + "\nТариф: " + cur.plan.title + " (" + price(cur.plan.price) + ")" + (cur.topic ? "\nТема: " + cur.topic : "") + "\nИмя: " + cur.name + "\nКонтакт: " + cur.contact + "\nСтатус: " + (link || P.kaspiPhone || P.cardRu ? "клиент сообщил об оплате" : "ждёт реквизиты") + "\nС сайта Мариам Микаэлян";
+      const r = await notify("order", text, cur);
+      doneStep(r.via);
+    };
+  }
+  function doneStep(via) {
+    setStep(3);
+    $("#orderBody").innerHTML = '<span class="eyebrow">Шаг 3 из 3 • готово</span><h3>Спасибо, ' + esc(cur.name) + '! 🤍</h3>' +
+      (via === "bot" ? '<div class="note ok">Заявка ' + cur.id + " отправлена Мариам.</div>" : '<div class="note">Открылся Telegram Мариам с готовым текстом заявки (он также скопирован) — просто нажмите «Отправить».</div>') +
+      '<ol style="margin-top:16px"><li>Мариам проверит оплату.</li><li>' + (cur.plan.group === "base" ? "Вы получите персональный <b>ключ доступа</b> в Telegram." : "Вы получите подтверждение времени встречи.") + "</li>" + (cur.plan.group === "base" ? '<li>Введите ключ на странице <a href="baza.html">«Вход в базу»</a>.</li>' : "") + '</ol><button class="btn btn-ghost" style="width:100%" onclick="App.closeOrder()">Закрыть</button>';
+  }
+  function closeOrder() { modal.classList.remove("open"); }
+  modal.addEventListener("click", (e) => { if (e.target === modal) closeOrder(); });
+
+  /* ---------- онлайн-запись ---------- */
+  const B = C.booking;
+  $("#tzl").textContent = B.timezoneLabel;
+  if (B.googleCalendarUrl) {
+    $("#gcal").innerHTML = '<div class="card" style="margin-bottom:24px"><div class="row"><div><h3 style="margin:0">Запись через Google Календарь</h3><p style="margin:.3em 0 0;color:var(--muted)">Свободные окна обновляются автоматически.</p></div><a class="btn btn-gold" style="flex:0" target="_blank" href="' + esc(B.googleCalendarUrl) + '">Открыть расписание</a></div><iframe src="' + esc(B.googleCalendarUrl) + '" style="width:100%;height:640px;border:0;margin-top:16px;border-radius:14px"></iframe></div>';
+  }
+  const pad = (n) => String(n).padStart(2, "0");
+  const ds = (d) => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const last = new Date(today); last.setDate(last.getDate() + B.daysAhead);
+  let view = new Date(today.getFullYear(), today.getMonth(), 1), selDate = null, selTime = null;
+  function freeSlots(d) {
+    const k = ds(d); if (d < today || d > last || !B.workDays.includes(d.getDay()) || B.blockedDates.includes(k)) return [];
+    const now = new Date();
+    return B.hours.filter((h) => { if (B.busy.includes(k + " " + h)) return false; const [hh, mm] = h.split(":"); const t = new Date(d); t.setHours(+hh, +mm); return t > new Date(now.getTime() + 3 * 3600e3); });
+  }
+  function renderCal() {
+    const M = ["Январь","Февраль","Март","Апрель","Май","Июнь","Июль","Август","Сентябрь","Октябрь","Ноябрь","Декабрь"];
+    $("#calTitle").textContent = M[view.getMonth()] + " " + view.getFullYear();
+    let h = ["Пн","Вт","Ср","Чт","Пт","Сб","Вс"].map((d) => '<div class="dow">' + d + "</div>").join("");
+    const first = (view.getDay() + 6) % 7; for (let i = 0; i < first; i++) h += "<div></div>";
+    const days = new Date(view.getFullYear(), view.getMonth() + 1, 0).getDate();
+    for (let i = 1; i <= days; i++) { const d = new Date(view.getFullYear(), view.getMonth(), i); const f = freeSlots(d).length; h += '<button ' + (f ? "" : "disabled ") + 'class="' + (f ? "free" : "") + (selDate && ds(selDate) === ds(d) ? " sel" : "") + '" data-d="' + ds(d) + '">' + i + "</button>"; }
+    $("#cal").innerHTML = h;
+    $("#cal").querySelectorAll("button[data-d]").forEach((b) => b.onclick = () => { selDate = new Date(b.dataset.d + "T00:00"); selTime = null; renderCal(); renderSlots(); });
+  }
+  function renderSlots() {
+    const fs = freeSlots(selDate);
+    $("#slotTitle").textContent = selDate.toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" });
+    $("#slots").innerHTML = fs.map((t) => '<button type="button" class="' + (t === selTime ? "sel" : "") + '">' + t + "</button>").join("");
+    $("#slots").querySelectorAll("button").forEach((b) => b.onclick = () => { selTime = b.textContent; renderSlots(); });
+  }
+  $("#prevM").onclick = () => { view.setMonth(view.getMonth() - 1); renderCal(); };
+  $("#nextM").onclick = () => { view.setMonth(view.getMonth() + 1); renderCal(); };
+  renderCal();
+  $("#bookForm").onsubmit = async (e) => {
+    e.preventDefault();
+    if (!selDate || !selTime) { toast("Выберите дату и время 🌸"); return; }
+    const f = new FormData(e.target), plan = C.plans.find((p) => p.id === f.get("plan")), id = orderId();
+    const text = "📅 Запись " + id + "\n" + plan.title + " (" + price(plan.price) + ")\nДата: " + selDate.toLocaleDateString("ru-RU") + " в " + selTime + " " + B.timezoneLabel + "\nИмя: " + f.get("name") + "\nКонтакт: " + f.get("contact") + (f.get("req") ? "\nЗапрос: " + f.get("req") : "") + "\nС сайта Мариам Микаэлян";
+    const r = await notify("booking", text, { id, plan: plan.id, date: ds(selDate), time: selTime });
+    $("#bookOk").innerHTML = '<div class="note ' + (r.via === "bot" ? "ok" : "") + '" style="margin-top:12px">' + (r.via === "bot" ? "Заявка " + id + " отправлена! Мариам подтвердит время в Telegram." : "Открылся Telegram Мариам с текстом заявки (он скопирован) — нажмите «Отправить», и она подтвердит время.") + "</div>";
+    e.target.reset();
+  };
+  return { order, closeOrder };
+})();

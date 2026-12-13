@@ -1,0 +1,175 @@
+/* Админка Мариам: ключи, эфиры, контент-план, генератор постов, Stories, публикация */
+(function () {
+  const { C, esc, toast, copy } = window.MM, V = window.MMVault, K = window.MMContent, S = window.MMStories;
+  const $ = (s) => document.querySelector(s), $$ = (s) => document.querySelectorAll(s);
+  const SITE = "https://" + C.github.owner + ".github.io/" + C.github.repo + "/";
+  let access = null, cek = null, data = null, master = "";
+  const LS = (k, v) => v === undefined ? localStorage.getItem("mm_" + k) || "" : localStorage.setItem("mm_" + k, v);
+  const issued = () => JSON.parse(LS("issued") || "{}");
+  function dirty(on) { $("#dirty").style.display = on ? "" : "none"; if (on) LS("dirty", "1"); }
+
+  /* ---------- вход ---------- */
+  $("#mf").onsubmit = async (e) => {
+    e.preventDefault(); $("#mbtn").textContent = "Проверяем…";
+    try {
+      access = await (await fetch(C.accessFile + "?v=" + Date.now())).json();
+      const draft = LS("draft"); if (draft) { try { const d = JSON.parse(draft); if (d.updated >= (access.updated || "")) access = d; } catch (_) {} }
+      const r = await V.open(access, $("#mk").value, "admin");
+      if (!r.cek) { $("#merr").innerHTML = '<div class="note" style="margin-top:12px">Неверный мастер-ключ</div>'; return; }
+      cek = r.cek; data = r.data; master = $("#mk").value; sessionStorage.setItem("mm_m", master);
+      $("#lock").style.display = "none"; $("#adm").style.display = ""; $("#out").style.display = ""; init();
+    } finally { $("#mbtn").textContent = "Войти"; }
+  };
+  $("#out").onclick = (e) => { e.preventDefault(); sessionStorage.removeItem("mm_m"); location.reload(); };
+  if (sessionStorage.getItem("mm_m")) { $("#mk").value = sessionStorage.getItem("mm_m"); $("#mf").requestSubmit(); }
+
+  async function persist() { access.payload = await V.encryptJSON(cek, data); access.updated = new Date().toISOString(); LS("draft", JSON.stringify(access)); dirty(true); }
+
+  function init() {
+    $$("#tabs button").forEach((b) => b.onclick = () => { $$("#tabs button").forEach((x) => x.classList.toggle("on", x === b)); $$(".pane").forEach((p) => p.classList.toggle("on", p.id === "p-" + b.dataset.p)); if (b.dataset.p === "stories") drawStory(); });
+    if (LS("dirty")) dirty(true);
+    renderKeys(); renderEthers(); renderPlan(); initGen(); initStories(); initVideo(); initPub(); renderQueue();
+  }
+
+  /* ---------- ключи ---------- */
+  function clientMsg(key, entry) {
+    return "🤍 Здравствуйте! Ваш доступ к базе записей эфиров Мариам Микаэлян открыт.\n\n🔑 Ключ: " + key + "\n" + (entry.expires ? "⏳ Действует до: " + new Date(entry.expires).toLocaleDateString("ru-RU") + "\n" : "") + "\n👉 Войти: " + SITE + "baza.html?key=" + encodeURIComponent(key) + "\n\nПожалуйста, не передавайте ключ третьим лицам — записи являются авторским материалом. Приятного просмотра! 💞";
+  }
+  function keyCard(key, entry) {
+    const msg = clientMsg(key, entry);
+    return '<div class="keybox">' + esc(key) + '</div><label style="margin-top:12px;display:block">Сообщение клиенту</label><textarea class="cmsg" style="min-height:170px">' + esc(msg) + '</textarea><div class="row"><button class="btn btn-plum btn-sm kc">📋 Скопировать сообщение</button><a class="btn btn-ghost btn-sm" target="_blank" href="https://t.me/share/url?url=' + encodeURIComponent(SITE + "baza.html") + "&text=" + encodeURIComponent(msg) + '">Отправить в Telegram</a></div>';
+  }
+  function bindKC(root) { root.querySelectorAll(".kc").forEach((b) => b.onclick = () => { copy(root.querySelector(".cmsg").value); toast("Скопировано"); }); }
+  function expiry() { if ($("#kDate").value) return $("#kDate").value; const d = +$("#kDays").value; if (!d) return null; const t = new Date(); t.setDate(t.getDate() + d); return t.toISOString().slice(0, 10); }
+  $("#kGen").onclick = async () => {
+    const key = V.genKey("MM"), entry = await V.wrap(cek, key, { label: $("#kLabel").value || "Клиент", role: "viewer", expires: expiry() });
+    access.keys.push(entry); const iss = issued(); iss[entry.id] = key; LS("issued", JSON.stringify(iss)); await persist();
+    $("#kOut").innerHTML = keyCard(key, entry); bindKC($("#kOut")); renderKeys(); $("#kLabel").value = "";
+  };
+  $("#kRotate").onclick = async () => {
+    if (!confirm("Отозвать ВСЕ клиентские ключи и создать новый общий?")) return;
+    access.keys = access.keys.filter((k) => k.role === "admin");
+    const key = V.genKey("MM"), entry = await V.wrap(cek, key, { label: $("#rLabel").value || "Общий ключ", role: "viewer", expires: null });
+    access.keys.push(entry); const iss = issued(); iss[entry.id] = key; LS("issued", JSON.stringify(iss)); await persist();
+    $("#rOut").innerHTML = keyCard(key, entry); bindKC($("#rOut")); renderKeys();
+  };
+  function renderKeys() {
+    const iss = issued();
+    $("#kTable").innerHTML = "<tr><th>Метка</th><th>Роль</th><th>Выдан</th><th>До</th><th>Ключ</th><th></th></tr>" + access.keys.map((k) => {
+      const st = V.isExpired(k) ? '<span class="tag" style="background:#fde2e2">истёк</span>' : "";
+      return "<tr><td>" + esc(k.label) + " " + st + "</td><td>" + (k.role === "admin" ? "👑 админ" : "клиент") + "</td><td>" + esc(k.created || "") + "</td><td>" + (k.expires || "∞") + '</td><td class="mono">' + (iss[k.id] ? esc(iss[k.id]) + ' <a href="#" data-c="' + k.id + '">📋</a>' : "—") + "</td><td>" + (k.role === "admin" ? "" : '<button class="btn btn-ghost btn-sm" data-r="' + k.id + '">Отозвать</button>') + "</td></tr>";
+    }).join("");
+    $$("#kTable [data-r]").forEach((b) => b.onclick = async () => { if (!confirm("Отозвать ключ?")) return; access.keys = access.keys.filter((k) => k.id !== b.dataset.r); await persist(); renderKeys(); toast("Ключ отозван — опубликуйте изменения"); });
+    $$("#kTable [data-c]").forEach((a) => a.onclick = (e) => { e.preventDefault(); const k = access.keys.find((x) => x.id === a.dataset.c); copy(clientMsg(iss[k.id], k)); toast("Сообщение клиенту скопировано"); });
+  }
+
+  /* ---------- эфиры ---------- */
+  function renderEthers() {
+    const opts = data.topics.map((t) => '<option value="' + t.id + '">' + t.icon + " " + esc(t.title) + "</option>").join("");
+    $("#eTopic").innerHTML = opts; $("#eFilter").innerHTML = '<option value="">Все темы</option>' + opts;
+    $("#topicList").innerHTML = data.topics.map((t) => '<span class="tag">' + t.icon + " " + esc(t.title) + " (" + data.ethers.filter((e) => e.topic === t.id).length + ")</span>").join("");
+    const f = $("#eFilter").value, T = Object.fromEntries(data.topics.map((t) => [t.id, t]));
+    $("#eTable").innerHTML = "<tr><th>Дата</th><th>Эфир</th><th>Видео</th><th></th></tr>" + data.ethers.filter((e) => !f || e.topic === f).sort((a, b) => (b.date || "").localeCompare(a.date || "")).map((e) =>
+      "<tr><td>" + esc(e.date) + "</td><td><b>" + esc(e.title) + "</b><br><small>" + (T[e.topic] ? T[e.topic].icon + " " + esc(T[e.topic].title) : "") + "</small></td><td>" + (e.video && e.video.src ? "✅" : "⏳") + '</td><td style="white-space:nowrap"><button class="btn btn-ghost btn-sm" data-ed="' + e.id + '">✏️</button> <button class="btn btn-ghost btn-sm" data-del="' + e.id + '">🗑</button></td></tr>').join("");
+    $$("#eTable [data-ed]").forEach((b) => b.onclick = () => editEther(b.dataset.ed));
+    $$("#eTable [data-del]").forEach((b) => b.onclick = async () => { if (!confirm("Удалить эфир из базы?")) return; data.ethers = data.ethers.filter((e) => e.id !== b.dataset.del); await persist(); renderEthers(); });
+    fillEtherSelect();
+  }
+  $("#eFilter").onchange = renderEthers;
+  function editEther(id) {
+    const e = data.ethers.find((x) => x.id === id), F = $("#eForm");
+    F.id.value = e.id; F.title.value = e.title; F.topic.value = e.topic; F.date.value = e.date || ""; F.src.value = (e.video && e.video.src) || ""; F.summary.value = e.summary || "";
+    F.points.value = (e.points || []).join("\n"); F.timecodes.value = (e.timecodes || []).map((t) => t.t + " " + t.label).join("\n"); F.materials.value = (e.materials || []).map((m) => m.title + " | " + m.url).join("\n");
+    $("#eFormTitle").textContent = "Редактирование"; F.scrollIntoView({ behavior: "smooth" });
+  }
+  $("#eNew").onclick = () => { $("#eForm").reset(); $("#eForm").id.value = ""; $("#eFormTitle").textContent = "Новый эфир"; };
+  $("#eForm").onsubmit = async (ev) => {
+    ev.preventDefault(); const F = ev.target, lines = (s) => s.split("\n").map((x) => x.trim()).filter(Boolean);
+    const obj = { id: F.id.value || "e" + Date.now().toString(36), title: F.title.value.trim(), topic: F.topic.value, date: F.date.value, video: { type: F.src.value ? "url" : "", src: F.src.value.trim() }, summary: F.summary.value.trim(), points: lines(F.points.value),
+      timecodes: lines(F.timecodes.value).map((l) => { const m = l.match(/^(\d{1,2}:\d{2}(?::\d{2})?)\s*[-—–]?\s*(.*)$/); return m ? { t: m[1], label: m[2] } : null; }).filter(Boolean),
+      materials: lines(F.materials.value).map((l) => { const [t, u] = l.split("|").map((x) => x.trim()); return u ? { title: t, url: u } : null; }).filter(Boolean) };
+    const i = data.ethers.findIndex((e) => e.id === obj.id); if (i >= 0) data.ethers[i] = obj; else data.ethers.push(obj);
+    await persist(); renderEthers(); $("#eNew").click(); toast("Эфир сохранён — опубликуйте изменения");
+  };
+  $("#tAdd").onclick = async () => { const t = $("#tTitle").value.trim(); if (!t) return; data.topics.push({ id: "t" + Date.now().toString(36), icon: $("#tIcon").value || "🌙", title: t }); $("#tTitle").value = ""; await persist(); renderEthers(); };
+
+  /* ---------- контент-план ---------- */
+  function renderPlan() {
+    const P = K.plan(), D = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
+    let lastW = 0;
+    $("#planTable").innerHTML = "<tr><th>Дата</th><th>Рубрика</th><th>Тема недели</th><th></th></tr>" + P.map((p, i) => {
+      let h = ""; if (p.week !== lastW) { lastW = p.week; h = '<tr><td colspan="4" style="background:#F6DDE1;font-weight:700">Неделя ' + p.week + " — " + esc(p.theme) + "</td></tr>"; }
+      const d = new Date(p.date + "T12:00");
+      return h + "<tr><td>" + D[d.getDay()] + " " + d.toLocaleDateString("ru-RU", { day: "numeric", month: "short" }) + "</td><td>" + esc(p.rubric) + (p.note ? '<br><small style="color:var(--violet)">' + esc(p.note) + "</small>" : "") + "</td><td>" + esc(K.topics[p.topic].title) + '</td><td><button class="btn btn-ghost btn-sm" data-pl="' + i + '">Пост →</button></td></tr>';
+    }).join("");
+    $$("#planTable [data-pl]").forEach((b) => b.onclick = () => { const p = P[+b.dataset.pl]; $("#gFormat").value = p.format; $("#gTopic").value = p.topic; gSeed = p.seed; gen(); $('#tabs [data-p="gen"]').click(); gPlanDate = p.date; });
+  }
+
+  /* ---------- генератор ---------- */
+  let gSeed = 0, gPlanDate = "";
+  function fillEtherSelect() { if (!$("#gEther")) return; $("#gEther").innerHTML = '<option value="">— без привязки —</option>' + data.ethers.map((e) => '<option value="' + e.id + '">' + esc(e.title) + "</option>").join(""); }
+  function initGen() {
+    $("#gFormat").innerHTML = Object.entries(K.formats).map(([k, v]) => '<option value="' + k + '">' + v + "</option>").join("");
+    $("#gTopic").innerHTML = Object.entries(K.topics).map(([k, v]) => '<option value="' + k + '">' + v.emoji + " " + v.title + "</option>").join("");
+    fillEtherSelect();
+    $("#gEther").onchange = () => { const e = data.ethers.find((x) => x.id === $("#gEther").value); if (e && K.topics[e.topic]) $("#gTopic").value = e.topic; };
+    $("#gGo").onclick = gen; $("#gAgain").onclick = () => { gSeed++; gen(); };
+    $("#gCopy").onclick = () => { copy($("#gOut").value); toast("Пост скопирован"); };
+    $("#gSend").onclick = async () => {
+      const tok = LS("tok"), chat = LS("chat") || "@Maryam_PsyEng"; if (!tok) { $("#gMsg").innerHTML = '<div class="note">Укажите Bot Token во вкладке «Публикация и настройки». Бот должен быть администратором канала.</div>'; return; }
+      if (!confirm("Опубликовать пост в " + chat + "?")) return;
+      const r = await fetch("https://api.telegram.org/bot" + tok + "/sendMessage", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: chat, text: $("#gOut").value, disable_web_page_preview: false }) }).then((x) => x.json()).catch((e) => ({ ok: false, description: String(e) }));
+      $("#gMsg").innerHTML = '<div class="note ' + (r.ok ? "ok" : "") + '">' + (r.ok ? "✅ Опубликовано в канале" : "Ошибка: " + esc(r.description)) + "</div>";
+    };
+    $("#gQueue").onclick = () => { const q = queue(); const when = (gPlanDate || new Date().toISOString().slice(0, 10)) + "T19:00:00+03:00"; q.push({ id: "p" + Date.now().toString(36), publish_at: when, text: $("#gOut").value, approved: false }); LS("queue", JSON.stringify(q)); renderQueue(); toast("Добавлено в очередь (одобрите галочкой)"); };
+    gen();
+  }
+  function gen() { const e = data.ethers.find((x) => x.id === $("#gEther").value); $("#gOut").value = K.generate({ format: $("#gFormat").value, topic: $("#gTopic").value, ether: e, when: $("#gWhen").value, cta: $("#gCta").checked, seed: gSeed }); }
+  function queue() { return JSON.parse(LS("queue") || "[]"); }
+  function renderQueue() {
+    const q = queue();
+    $("#qList").innerHTML = q.length ? "<table>" + q.map((p, i) => '<tr><td style="white-space:nowrap"><input type="datetime-local" data-qt="' + i + '" value="' + p.publish_at.slice(0, 16) + '" style="margin:0"></td><td><small>' + esc(p.text.slice(0, 140)) + '…</small></td><td><label style="white-space:nowrap"><input type="checkbox" data-qa="' + i + '"' + (p.approved ? " checked" : "") + ' style="width:auto;margin:0"> одобрен</label></td><td><button class="btn btn-ghost btn-sm" data-qd="' + i + '">🗑</button></td></tr>').join("") + "</table>" : "<p>Очередь пуста.</p>";
+    const save = (q2) => { LS("queue", JSON.stringify(q2)); renderQueue(); };
+    $$("[data-qa]").forEach((c) => c.onchange = () => { const q2 = queue(); q2[+c.dataset.qa].approved = c.checked; save(q2); });
+    $$("[data-qt]").forEach((c) => c.onchange = () => { const q2 = queue(); q2[+c.dataset.qt].publish_at = c.value + ":00+03:00"; save(q2); });
+    $$("[data-qd]").forEach((c) => c.onclick = () => { const q2 = queue(); q2.splice(+c.dataset.qd, 1); save(q2); });
+  }
+  const dl = (name, text) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "application/json" })); a.download = name; a.click(); };
+  $("#qDl").onclick = () => dl("queue.json", JSON.stringify(queue(), null, 1));
+  $("#qPub").onclick = async () => { try { await ghPut("content/queue.json", JSON.stringify(queue(), null, 1), "Очередь постов из админки"); toast("Очередь опубликована"); } catch (e) { alert(e.message); } };
+
+  /* ---------- Stories ---------- */
+  function initStories() {
+    $("#sTpl").innerHTML = Object.entries(S.templates).map(([k, v]) => '<option value="' + k + '">' + v.label + "</option>").join("");
+    const load = () => { const t = S.templates[$("#sTpl").value]; $("#sKicker").value = t.kicker; $("#sTitle").value = t.title; $("#sText").value = t.text; $("#sFooter").value = t.footer; $("#sTheme").value = t.theme; drawStory(); };
+    $("#sTpl").onchange = load; ["sKicker", "sTitle", "sText", "sFooter", "sTheme"].forEach((id) => $("#" + id).addEventListener("input", drawStory));
+    $("#sTheme").onchange = drawStory;
+    $("#sDl").onclick = () => S.download($("#sCanvas"), "story-" + $("#sTpl").value + ".png");
+    $("#sQuote").onclick = () => { $("#sTpl").value = "quote"; load(); $("#sText").value = K.quotes[Math.floor(Math.random() * K.quotes.length)]; drawStory(); };
+    $("#sSend").onclick = async () => { const tok = LS("tok"), chat = LS("chat") || "@Maryam_PsyEng"; if (!tok) return alert("Укажите Bot Token в настройках"); if (!confirm("Отправить картинку в " + chat + "?")) return;
+      $("#sCanvas").toBlob(async (b) => { const fd = new FormData(); fd.append("chat_id", chat); fd.append("photo", b, "story.png"); const r = await fetch("https://api.telegram.org/bot" + tok + "/sendPhoto", { method: "POST", body: fd }).then((x) => x.json()); toast(r.ok ? "Отправлено" : "Ошибка: " + r.description); }); };
+    load();
+  }
+  let drawT; function drawStory() { clearTimeout(drawT); drawT = setTimeout(() => S.draw($("#sCanvas"), { kicker: $("#sKicker").value, title: $("#sTitle").value, text: $("#sText").value, footer: $("#sFooter").value, theme: $("#sTheme").value }), 60); }
+
+  /* ---------- видео ---------- */
+  function initVideo() { const upd = () => { $("#vCmd").textContent = "./scripts/process_video.sh \"" + $("#vIn").value + "\" \"ready/" + $("#vIn").value.split("/").pop().replace(/\.\w+$/, "") + "_MM.mp4\" --start " + $("#vS").value + " --end " + $("#vE").value; }; ["vIn", "vS", "vE"].forEach((i) => $("#" + i).oninput = upd); upd(); }
+
+  /* ---------- публикация ---------- */
+  async function ghPut(path, text, msg) {
+    const tok = LS("gh"); if (!tok) throw new Error("Укажите GitHub токен в настройках");
+    const url = "https://api.github.com/repos/" + C.github.owner + "/" + C.github.repo + "/contents/" + path, h = { Authorization: "Bearer " + tok, Accept: "application/vnd.github+json" };
+    const cur = await fetch(url + "?ref=" + C.github.branch, { headers: h }); const sha = cur.ok ? (await cur.json()).sha : undefined;
+    const b64 = btoa(unescape(encodeURIComponent(text)));
+    const r = await fetch(url, { method: "PUT", headers: h, body: JSON.stringify({ message: msg, content: b64, sha, branch: C.github.branch }) });
+    if (!r.ok) throw new Error("GitHub: " + r.status + " " + (await r.text()).slice(0, 200)); return r.json();
+  }
+  function initPub() {
+    $("#sGh").value = LS("gh"); $("#sTok").value = LS("tok"); $("#sChat").value = LS("chat") || "@Maryam_PsyEng"; $("#sMe").value = LS("me");
+    $("#sSave").onclick = () => { LS("gh", $("#sGh").value.trim()); LS("tok", $("#sTok").value.trim()); LS("chat", $("#sChat").value.trim()); LS("me", $("#sMe").value.trim()); toast("Сохранено в этом браузере"); };
+    $("#sTest").onclick = async () => { const r = await fetch("https://api.telegram.org/bot" + LS("tok") + "/sendMessage", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: LS("me"), text: "🔔 Тест уведомлений с сайта Мариам Микаэлян" }) }).then((x) => x.json()).catch((e) => ({ description: String(e) })); $("#sMsg").innerHTML = '<div class="note ' + (r.ok ? "ok" : "") + '">' + (r.ok ? "Работает ✅" : "Ошибка: " + esc(r.description || "")) + "</div>"; };
+    $("#pDl").onclick = () => dl("access.json", JSON.stringify(access, null, 1));
+    $("#pPub").onclick = async () => { $("#pMsg").textContent = "Публикуем…"; try { await ghPut("data/access.json", JSON.stringify(access, null, 1), "Обновление базы эфиров/ключей из админки"); localStorage.removeItem("mm_dirty"); localStorage.removeItem("mm_draft"); dirty(false); $("#pMsg").innerHTML = '<div class="note ok">Опубликовано ✅ Сайт обновится через 1–2 минуты.</div>'; } catch (e) { $("#pMsg").innerHTML = '<div class="note">' + esc(e.message) + "</div>"; } };
+    $("#mRotate").onclick = async () => { if (!confirm("Создать новый мастер-ключ? Старый перестанет работать после публикации.")) return; const key = V.genKey("MASTER"); access.keys = access.keys.filter((k) => k.role !== "admin"); access.keys.unshift(await V.wrap(cek, key, { label: "Мастер-ключ (админ)", role: "admin", expires: null })); await persist(); sessionStorage.setItem("mm_m", key); $("#mOut").innerHTML = '<div class="keybox" style="margin-top:12px">' + key + '</div><p class="note">Сохраните ключ и нажмите «Опубликовать».</p>'; renderKeys(); };
+  }
+})();

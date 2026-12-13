@@ -1,0 +1,74 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Админка — Мариам Микаэлян</title><meta name="description" content="Панель управления">
+<meta property="og:title" content="Админка — Мариам Микаэлян"><meta property="og:description" content="Панель управления"><meta property="og:image" content="assets/brand/og.png">
+<link rel="icon" href="assets/brand/favicon.svg" type="image/svg+xml"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<meta name="robots" content="noindex"><link rel="stylesheet" href="assets/css/style.css"></head>
+<body style="background:#F4EEF4">
+<header class="top"><div class="wrap"><a class="brand" href="index.html"><img src="assets/brand/logo-mark.svg" alt=""><span><b>Мариам Микаэлян</b><small>панель управления</small></span></a>
+<nav class="menu" style="display:flex"><a href="index.html" target="_blank">Сайт ↗</a><a href="baza.html" target="_blank">База ↗</a><a href="#" id="out" style="display:none">Выйти</a></nav></div></header>
+<div id="lock" class="lockscreen" style="background:none"><div class="card" style="max-width:440px;width:92%;text-align:center"><img src="assets/brand/logo-mark.svg" style="width:80px;margin:0 auto 12px" alt=""><h2>Вход для Мариам</h2><p style="color:var(--muted)">Введите мастер-ключ.</p>
+<form id="mf"><input id="mk" type="password" placeholder="MASTER-XXXX-XXXX-XXXX" style="text-align:center"><button class="btn btn-plum" style="width:100%" id="mbtn">Войти</button></form><div id="merr"></div></div></div>
+<main id="adm" style="display:none"><div class="wrap" style="padding-bottom:60px">
+<div class="tabs" id="tabs">
+<button data-p="keys" class="on">🔑 Ключи доступа</button><button data-p="ethers">🎬 База эфиров</button><button data-p="plan">🗓 Контент-план</button><button data-p="gen">✍️ Генератор постов</button><button data-p="stories">📱 Stories 9:16</button><button data-p="video">🎞 Заставка и финал</button><button data-p="pub">🚀 Публикация и настройки</button></div>
+<div id="dirty" class="note" style="display:none;margin-bottom:16px">⚠️ Есть неопубликованные изменения. Откройте вкладку <b>«Публикация»</b> и нажмите «Опубликовать» (или скачайте access.json).</div>
+
+<div class="pane on" id="p-keys"><div class="grid g2">
+<div class="card"><h3>Выдать новый ключ</h3><label>Кому / метка</label><input id="kLabel" placeholder="Например: Анна, база на месяц">
+<div class="row"><div><label>Срок действия</label><select id="kDays"><option value="30">30 дней</option><option value="90">90 дней</option><option value="7">7 дней</option><option value="365">1 год</option><option value="0">бессрочно</option></select></div><div><label>или до даты</label><input type="date" id="kDate"></div></div>
+<button class="btn btn-gold" id="kGen">Сгенерировать ключ</button><div id="kOut" style="margin-top:16px"></div></div>
+<div class="card"><h3>Сменить общий ключ</h3><p style="color:var(--muted)">Отзывает <b>все</b> клиентские ключи и создаёт один новый общий ключ (например, раз в месяц). Мастер-ключ сохраняется.</p><input id="rLabel" placeholder="Метка, напр.: Общий ключ — январь"><button class="btn btn-plum" id="kRotate">Сменить общий ключ</button><div id="rOut" style="margin-top:16px"></div></div>
+</div><div class="card" style="margin-top:22px"><h3>Действующие ключи</h3><div style="overflow:auto"><table id="kTable"></table></div><p style="font-size:13px;color:var(--muted)">Ключи хранятся только в зашифрованном виде. Сам ключ показывается один раз (и сохраняется в журнале этого браузера).</p></div></div>
+
+<div class="pane" id="p-ethers"><div class="grid g2" style="grid-template-columns:1.3fr 1fr">
+<div class="card"><div class="row"><h3 style="margin:0">Эфиры</h3><select id="eFilter" style="max-width:240px;margin:0"></select></div><div style="overflow:auto;max-height:640px"><table id="eTable"></table></div></div>
+<div class="card"><h3 id="eFormTitle">Новый эфир</h3><form id="eForm"><input type="hidden" name="id">
+<label>Название</label><input name="title" required><div class="row"><div><label>Тема</label><select name="topic" id="eTopic"></select></div><div><label>Дата</label><input type="date" name="date"></div></div>
+<label>Ссылка на видео (Телебосс /play/, YouTube, VK, Rutube, Kinescope, Google Drive или videos/файл.mp4)</label><input name="src" placeholder="https://...">
+<label>Кратко</label><textarea name="summary"></textarea><label>Тезисы (каждый с новой строки)</label><textarea name="points"></textarea>
+<label>Таймкоды (строка: 00:00 Описание)</label><textarea name="timecodes" class="mono" placeholder="00:00 Вступление&#10;12:30 Практика"></textarea>
+<label>Материалы (строка: Название | ссылка)</label><textarea name="materials"></textarea>
+<div class="row"><button class="btn btn-gold" type="submit">Сохранить</button><button class="btn btn-ghost" type="button" id="eNew">Очистить</button></div></form>
+<hr style="border:0;border-top:1px solid #eee;margin:20px 0"><h3>Темы</h3><div id="topicList"></div><div class="row"><input id="tIcon" placeholder="🌙" style="max-width:70px;flex:0 0 70px"><input id="tTitle" placeholder="Новая тема"><button class="btn btn-ghost btn-sm" id="tAdd" style="flex:0">+ Тема</button></div></div>
+</div></div>
+
+<div class="pane" id="p-plan"><div class="card"><h3>Контент-план на 4 недели (@Maryam_PsyEng)</h3><p style="color:var(--muted)">Построен на реальных темах канала и воронке сайта: канал → база эфиров → консультация. Нажмите «Пост», чтобы получить готовый текст.</p><div style="overflow:auto"><table id="planTable"></table></div></div></div>
+
+<div class="pane" id="p-gen"><div class="grid g2">
+<div class="card"><h3>Генератор постов</h3>
+<label>Формат</label><select id="gFormat"></select><label>Тема</label><select id="gTopic"></select><label>Эфир из базы (необязательно)</label><select id="gEther"></select>
+<label>Когда (для анонса)</label><input id="gWhen" value="в четверг в 19:00 мск"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="gCta" checked style="width:auto;margin:0"> добавлять ссылку на сайт</label>
+<div class="row" style="margin-top:12px"><button class="btn btn-gold" id="gGo">Сгенерировать</button><button class="btn btn-ghost" id="gAgain">Другой вариант</button></div></div>
+<div class="card"><h3>Готовый пост</h3><textarea id="gOut" style="min-height:360px"></textarea>
+<div class="row"><button class="btn btn-plum" id="gCopy">📋 Копировать</button><button class="btn btn-gold" id="gSend">📤 Отправить в канал</button><button class="btn btn-ghost" id="gQueue">+ В очередь бота</button></div><div id="gMsg"></div></div></div>
+<div class="card" style="margin-top:22px"><h3>Очередь автопостинга (content/queue.json)</h3><p style="color:var(--muted)">Скрипт <span class="mono">bot/poster.py</span> по расписанию GitHub Actions публикует посты с <span class="mono">approved: true</span>, когда наступает их время.</p><div id="qList"></div><div class="row"><button class="btn btn-ghost" id="qDl">Скачать queue.json</button><button class="btn btn-plum" id="qPub">Опубликовать очередь на GitHub</button></div></div></div>
+
+<div class="pane" id="p-stories"><div class="grid g2" style="grid-template-columns:1fr 380px">
+<div class="card"><h3>Stories 1080×1920 — Telegram, МАКС, Instagram</h3><label>Шаблон</label><select id="sTpl"></select><label>Палитра</label><select id="sTheme"><option value="plum">Сливовая ночь</option><option value="rose">Розовая пудра</option><option value="cream">Кремовое золото</option></select>
+<label>Надзаголовок</label><input id="sKicker"><label>Заголовок</label><input id="sTitle"><label>Текст</label><textarea id="sText"></textarea><label>Подпись внизу</label><input id="sFooter">
+<div class="row"><button class="btn btn-gold" id="sDl">⬇️ Скачать PNG</button><button class="btn btn-ghost" id="sQuote">Случайная цитата</button><button class="btn btn-ghost" id="sSend">📤 В канал (фото)</button></div></div>
+<div><canvas class="story" id="sCanvas"></canvas></div></div></div>
+
+<div class="pane" id="p-video"><div class="grid g2">
+<div class="card"><h3>Заставка-визитка (начало каждого эфира)</h3><video src="assets/brand/intro.mp4" controls style="width:100%;border-radius:14px"></video><p><a href="assets/brand/intro.mp4" download>Скачать intro.mp4</a> • <a href="assets/brand/intro.png" download>intro.png</a></p></div>
+<div class="card"><h3>Финальная карточка + музыкальная точка</h3><video src="assets/brand/outro.mp4" controls style="width:100%;border-radius:14px"></video><p><a href="assets/brand/outro.mp4" download>Скачать outro.mp4</a> • <a href="assets/brand/outro.png" download>outro.png</a></p></div></div>
+<div class="card" style="margin-top:22px"><h3>Конструктор команды обработки эфира</h3><p style="color:var(--muted)">Скачанный с Телебосс файл → обрезка начала/конца → заставка + эфир + финал с музыкой → водяной знак «© Мариам Микаэлян».</p>
+<div class="row"><div><label>Файл эфира</label><input id="vIn" value="raw/efir.mp4"></div><div><label>Обрезать в начале (сек или мм:сс)</label><input id="vS" value="00:45"></div><div><label>Обрезать в конце (сек)</label><input id="vE" value="30"></div></div>
+<div class="keybox mono" id="vCmd" style="font-size:14px;text-align:left;white-space:pre-wrap"></div><p style="font-size:14px">Пакетно: <span class="mono">./scripts/process_video.sh --batch raw/ ready/ --start 45 --end 30</span>. Подробно — <a href="https://github.com/avtomaster24bot-lab/maryam-psyeng/blob/main/scripts/README-video.md" target="_blank">инструкция</a>.</p></div></div>
+
+<div class="pane" id="p-pub"><div class="grid g2">
+<div class="card"><h3>Опубликовать изменения базы</h3><p>Изменения ключей и эфиров записываются в <span class="mono">data/access.json</span> (зашифровано).</p>
+<div class="row"><button class="btn btn-gold" id="pPub">🚀 Опубликовать на GitHub</button><button class="btn btn-ghost" id="pDl">⬇️ Скачать access.json</button></div><div id="pMsg" style="margin-top:12px"></div>
+<p style="font-size:13px;color:var(--muted)">Без токена: скачайте файл и загрузите его в репозиторий в папку <span class="mono">data/</span> (Add file → Upload files). Сайт обновится за 1–2 минуты.</p></div>
+<div class="card"><h3>Настройки (хранятся только в этом браузере)</h3>
+<label>GitHub токен (fine-grained, доступ Contents: Read and write к репозиторию maryam-psyeng)</label><input id="sGh" type="password" placeholder="github_pat_...">
+<label>Telegram Bot Token (бот — админ канала)</label><input id="sTok" type="password" placeholder="123456:ABC...">
+<label>Канал / chat_id</label><input id="sChat" value="@Maryam_PsyEng">
+<label>Chat ID Мариам для уведомлений (тест)</label><input id="sMe" placeholder="например 123456789">
+<div class="row"><button class="btn btn-plum" id="sSave">Сохранить</button><button class="btn btn-ghost" id="sTest">Тест уведомления</button></div><div id="sMsg"></div></div>
+<div class="card"><h3>Сменить мастер-ключ</h3><p style="color:var(--muted)">Создаёт новый мастер-ключ и удаляет старый. Обязательно сохраните новый!</p><button class="btn btn-ghost" id="mRotate">Сгенерировать новый мастер-ключ</button><div id="mOut"></div></div>
+</div></div>
+</div></main>
+<script src="assets/js/config.js"></script><script src="assets/js/common.js"></script><script src="assets/js/vault.js"></script><script src="assets/js/content.js"></script><script src="assets/js/stories.js"></script><script src="assets/js/admin.js"></script>
+</body></html>

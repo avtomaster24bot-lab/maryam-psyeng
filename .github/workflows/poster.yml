@@ -1,0 +1,25 @@
+name: Автопостинг в Telegram (@Maryam_PsyEng)
+on:
+  schedule:
+    - cron: "0 * * * *"   # каждый час
+  workflow_dispatch: {}
+permissions:
+  contents: write
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Публикация постов из очереди
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python3 bot/poster.py
+      - name: Сохранить отметки об опубликованных постах
+        run: |
+          if [ -n "$(git status --porcelain content/posted.json)" ]; then
+            git config user.name "maryam-poster-bot"; git config user.email "bot@users.noreply.github.com"
+            git add content/posted.json && git commit -m "Автопостинг: отметка опубликованных" && git push
+          fi
