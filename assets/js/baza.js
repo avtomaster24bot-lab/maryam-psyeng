@@ -9,14 +9,16 @@
     $("#kbtn").disabled = true; $("#kbtn").textContent = "Проверяем…";
     try {
       const acc = await loadAccess(); const r = await V.open(acc, key, "viewer");
-      if (r.data) { data = r.data; if ($("#remember").checked || silent) localStorage.setItem(SK, key); show(r.entry); return; }
+      if (r.data) { data = r.data; if ($("#remember").checked || silent) localStorage.setItem(SK, key); show(r.entry, r.scoped); return; }
       localStorage.removeItem(SK);
       if (!silent) $("#kerr").innerHTML = '<div class="note">' + (r.error === "expired" ? "Срок действия ключа истёк. Напишите Мариам для продления — она пришлёт новый ключ." : "Ключ не подошёл. Проверьте написание или запросите новый ключ у Мариам — ключи периодически меняются.") + "</div>";
     } catch (e) { $("#kerr").innerHTML = '<div class="note">Не удалось загрузить базу. Обновите страницу.</div>'; }
     finally { $("#kbtn").disabled = false; $("#kbtn").textContent = "Открыть базу"; }
   }
-  function show(entry) {
+  function show(entry, scoped) {
     $("#lock").style.display = "none"; $("#app").style.display = ""; $("#logout").style.display = "";
+    const n = data.ethers.length, pl = (n % 100 > 10 && n % 100 < 15) ? "эфиров" : n % 10 === 1 ? "эфир" : (n % 10 > 1 && n % 10 < 5) ? "эфира" : "эфиров";
+    $("#access").innerHTML = scoped ? 'Доступ: <b>' + n + " " + pl + '</b> · <a href="index.html#plans">Открыть остальные эфиры →</a>' : "Полный доступ";
     $("#who").textContent = "🔑 " + (entry.label || "Доступ") + (entry.expires ? " • до " + new Date(entry.expires).toLocaleDateString("ru-RU") : "");
     const topics = data.topics.filter((t) => data.ethers.some((e) => e.topic === t.id));
     $("#chips").innerHTML = '<button data-t="all" class="on">Все темы (' + data.ethers.length + ")</button>" + topics.map((t) => '<button data-t="' + t.id + '">' + t.icon + " " + esc(t.title) + " (" + data.ethers.filter((e) => e.topic === t.id).length + ")</button>").join("");

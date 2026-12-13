@@ -24,7 +24,7 @@
   $("#out").onclick = (e) => { e.preventDefault(); sessionStorage.removeItem("mm_m"); location.reload(); };
   if (sessionStorage.getItem("mm_m")) { $("#mk").value = sessionStorage.getItem("mm_m"); $("#mf").requestSubmit(); }
 
-  async function persist() { access.payload = await V.encryptJSON(cek, data); access.updated = new Date().toISOString(); LS("draft", JSON.stringify(access)); dirty(true); }
+  async function persist() { access.payload = await V.encryptJSON(cek, data); await V.refreshScoped(access, cek, data); access.updated = new Date().toISOString(); LS("draft", JSON.stringify(access)); dirty(true); }
 
   function init() {
     $$("#tabs button").forEach((b) => b.onclick = () => { $$("#tabs button").forEach((x) => x.classList.toggle("on", x === b)); $$(".pane").forEach((p) => p.classList.toggle("on", p.id === "p-" + b.dataset.p)); if (b.dataset.p === "stories") drawStory(); });
@@ -33,8 +33,11 @@
   }
 
   /* ---------- ключи ---------- */
+  function scopeTitles(e) { const m = Object.fromEntries(data.ethers.map((x) => [x.id, x.title])); return (e.scope || []).map((id) => m[id]).filter(Boolean); }
+  function scopeLines(e) { if (!Array.isArray(e.scope)) return ""; const t = scopeTitles(e); return "📚 Вам открыто " + t.length + " " + plural(t.length, "эфир", "эфира", "эфиров") + ":\n" + t.map((x) => "• " + x).join("\n") + "\n"; }
+  function plural(n, a, b, c) { const m = n % 100, d = n % 10; return m > 10 && m < 15 ? c : d === 1 ? a : d > 1 && d < 5 ? b : c; }
   function clientMsg(key, entry) {
-    return "🤍 Здравствуйте! Ваш доступ к базе записей эфиров Мариам Микаэлян открыт.\n\n🔑 Ключ: " + key + "\n" + (entry.expires ? "⏳ Действует до: " + new Date(entry.expires).toLocaleDateString("ru-RU") + "\n" : "") + "\n👉 Войти: " + SITE + "baza.html?key=" + encodeURIComponent(key) + "\n\nПожалуйста, не передавайте ключ третьим лицам — записи являются авторским материалом. Приятного просмотра! 💞";
+    return "🤍 Здравствуйте! Ваш доступ к " + (Array.isArray(entry.scope) ? "записям эфиров Мариам Микаэлян открыт." : "базе записей эфиров Мариам Микаэлян открыт.") + "\n\n🔑 Ключ: " + key + "\n" + scopeLines(entry) + (entry.expires ? "⏳ Действует до: " + new Date(entry.expires).toLocaleDateString("ru-RU") + "\n" : "") + "\n👉 Войти: " + SITE + "baza.html?key=" + encodeURIComponent(key) + "\n\nПожалуйста, не передавайте ключ третьим лицам — записи являются авторским материалом. Приятного просмотра! 💞";
   }
   function keyCard(key, entry) {
     const msg = clientMsg(key, entry);
@@ -43,9 +46,13 @@
   function bindKC(root) { root.querySelectorAll(".kc").forEach((b) => b.onclick = () => { copy(root.querySelector(".cmsg").value); toast("Скопировано"); }); }
   function expiry() { if ($("#kDate").value) return $("#kDate").value; const d = +$("#kDays").value; if (!d) return null; const t = new Date(); t.setDate(t.getDate() + d); return t.toISOString().slice(0, 10); }
   $("#kGen").onclick = async () => {
-    const key = V.genKey("MM"), entry = await V.wrap(cek, key, { label: $("#kLabel").value || "Клиент", role: "viewer", expires: expiry() });
+    const key = V.genKey("MM"), meta = { label: $("#kLabel").value || "Клиент", role: "viewer", expires: expiry() };
+    let entry;
+    if (scMode === "all") entry = await V.wrap(cek, key, meta);
+    else { const ids = selIds(); if (!ids.length) { $("#scHint").style.display = ""; $("#scBox").scrollIntoView({ behavior: "smooth", block: "center" }); return; }
+      entry = await V.wrapScoped(cek, key, meta, ids, data); }
     access.keys.push(entry); const iss = issued(); iss[entry.id] = key; LS("issued", JSON.stringify(iss)); await persist();
-    $("#kOut").innerHTML = keyCard(key, entry); bindKC($("#kOut")); renderKeys(); $("#kLabel").value = "";
+    $("#kOut").innerHTML = keyCard(key, entry); bindKC($("#kOut")); renderKeys(); $("#kLabel").value = ""; $("#scHint").style.display = "none";
   };
   $("#kRotate").onclick = async () => {
     if (!confirm("Отозвать ВСЕ клиентские ключи и создать новый общий?")) return;
@@ -54,11 +61,37 @@
     access.keys.push(entry); const iss = issued(); iss[entry.id] = key; LS("issued", JSON.stringify(iss)); await persist();
     $("#rOut").innerHTML = keyCard(key, entry); bindKC($("#rOut")); renderKeys();
   };
+  function accessBadge(k) {
+    if (k.role === "admin") return "—"; if (!Array.isArray(k.scope)) return '<span class="tag">Все эфиры</span>';
+    const t = scopeTitles(k); return '<span class="tag" style="background:#E9D3A0;cursor:help" title="' + esc(t.join("\n")) + '">' + k.scope.length + " " + plural(k.scope.length, "эфир", "эфира", "эфиров") + "</span><br><small>" + esc(t.slice(0, 2).join(", ") + (t.length > 2 ? " и др." : "")) + "</small>";
+  }
+  /* ---- выбор эфиров для ключа ---- */
+  let scMode = "all"; const picked = new Set();
+  const selIds = () => data.ethers.filter((e) => picked.has(e.id)).map((e) => e.id);
+  function setMode(m) { scMode = m; $("#scBox").style.display = m === "sel" ? "" : "none"; $("#scAll").className = "btn btn-sm " + (m === "all" ? "btn-plum" : "btn-ghost"); $("#scSel").className = "btn btn-sm " + (m === "sel" ? "btn-plum" : "btn-ghost"); $("#scHint").style.display = "none"; }
+  function renderScope() {
+    const have = new Set(data.ethers.map((e) => e.id)); [...picked].forEach((id) => { if (!have.has(id)) picked.delete(id); });
+    $("#scList").innerHTML = data.topics.map((t) => {
+      const es = data.ethers.filter((e) => e.topic === t.id).sort((a, b) => (b.date || "").localeCompare(a.date || "")); if (!es.length) return "";
+      return '<div style="margin:6px 0 12px"><label style="display:flex;gap:8px;align-items:center;font-size:15px;color:var(--plum);margin:0"><input type="checkbox" data-st="' + t.id + '" style="width:auto;margin:0"> ' + t.icon + " " + esc(t.title) + ' <small style="color:var(--muted);font-weight:500">(' + es.length + ")</small></label>" +
+        es.map((e) => '<label style="display:flex;gap:8px;align-items:flex-start;font-weight:500;color:var(--ink);margin:4px 0 0 26px"><input type="checkbox" data-se="' + e.id + '" style="width:auto;margin:3px 0 0"' + (picked.has(e.id) ? " checked" : "") + "> <span>" + esc(e.title) + ' <small style="color:var(--muted)">' + esc(e.date || "") + "</small></span></label>").join("") + "</div>";
+    }).join("") || "<p>В базе пока нет эфиров.</p>";
+    $$("#scList [data-se]").forEach((c) => c.onchange = () => { c.checked ? picked.add(c.dataset.se) : picked.delete(c.dataset.se); syncScope(); });
+    $$("#scList [data-st]").forEach((c) => c.onchange = () => { data.ethers.filter((e) => e.topic === c.dataset.st).forEach((e) => c.checked ? picked.add(e.id) : picked.delete(e.id)); $$("#scList [data-se]").forEach((x) => x.checked = picked.has(x.dataset.se)); syncScope(); });
+    syncScope();
+  }
+  function syncScope() {
+    $("#scCount").textContent = "Выбрано: " + picked.size + " из " + data.ethers.length; if (picked.size) $("#scHint").style.display = "none";
+    $$("#scList [data-st]").forEach((c) => { const es = data.ethers.filter((e) => e.topic === c.dataset.st), n = es.filter((e) => picked.has(e.id)).length; c.checked = n === es.length; c.indeterminate = n > 0 && n < es.length; });
+  }
+  $("#scAll").onclick = () => setMode("all"); $("#scSel").onclick = () => setMode("sel");
+  $("#scPickAll").onclick = () => { data.ethers.forEach((e) => picked.add(e.id)); renderScope(); };
+  $("#scNone").onclick = () => { picked.clear(); renderScope(); };
   function renderKeys() {
     const iss = issued();
-    $("#kTable").innerHTML = "<tr><th>Метка</th><th>Роль</th><th>Выдан</th><th>До</th><th>Ключ</th><th></th></tr>" + access.keys.map((k) => {
+    $("#kTable").innerHTML = "<tr><th>Метка</th><th>Роль</th><th>Доступ</th><th>Выдан</th><th>До</th><th>Ключ</th><th></th></tr>" + access.keys.map((k) => {
       const st = V.isExpired(k) ? '<span class="tag" style="background:#fde2e2">истёк</span>' : "";
-      return "<tr><td>" + esc(k.label) + " " + st + "</td><td>" + (k.role === "admin" ? "👑 админ" : "клиент") + "</td><td>" + esc(k.created || "") + "</td><td>" + (k.expires || "∞") + '</td><td class="mono">' + (iss[k.id] ? esc(iss[k.id]) + ' <a href="#" data-c="' + k.id + '">📋</a>' : "—") + "</td><td>" + (k.role === "admin" ? "" : '<button class="btn btn-ghost btn-sm" data-r="' + k.id + '">Отозвать</button>') + "</td></tr>";
+      return "<tr><td>" + esc(k.label) + " " + st + "</td><td>" + (k.role === "admin" ? "👑 админ" : "клиент") + "</td><td>" + accessBadge(k) + "</td><td>" + esc(k.created || "") + "</td><td>" + (k.expires || "∞") + '</td><td class="mono">' + (iss[k.id] ? esc(iss[k.id]) + ' <a href="#" data-c="' + k.id + '">📋</a>' : "—") + "</td><td>" + (k.role === "admin" ? "" : '<button class="btn btn-ghost btn-sm" data-r="' + k.id + '">Отозвать</button>') + "</td></tr>";
     }).join("");
     $$("#kTable [data-r]").forEach((b) => b.onclick = async () => { if (!confirm("Отозвать ключ?")) return; access.keys = access.keys.filter((k) => k.id !== b.dataset.r); await persist(); renderKeys(); toast("Ключ отозван — опубликуйте изменения"); });
     $$("#kTable [data-c]").forEach((a) => a.onclick = (e) => { e.preventDefault(); const k = access.keys.find((x) => x.id === a.dataset.c); copy(clientMsg(iss[k.id], k)); toast("Сообщение клиенту скопировано"); });
@@ -74,7 +107,7 @@
       "<tr><td>" + esc(e.date) + "</td><td><b>" + esc(e.title) + "</b><br><small>" + (T[e.topic] ? T[e.topic].icon + " " + esc(T[e.topic].title) : "") + "</small></td><td>" + (e.video && e.video.src ? "✅" : "⏳") + '</td><td style="white-space:nowrap"><button class="btn btn-ghost btn-sm" data-ed="' + e.id + '">✏️</button> <button class="btn btn-ghost btn-sm" data-del="' + e.id + '">🗑</button></td></tr>').join("");
     $$("#eTable [data-ed]").forEach((b) => b.onclick = () => editEther(b.dataset.ed));
     $$("#eTable [data-del]").forEach((b) => b.onclick = async () => { if (!confirm("Удалить эфир из базы?")) return; data.ethers = data.ethers.filter((e) => e.id !== b.dataset.del); await persist(); renderEthers(); });
-    fillEtherSelect();
+    fillEtherSelect(); renderScope(); renderKeys();
   }
   $("#eFilter").onchange = renderEthers;
   function editEther(id) {
