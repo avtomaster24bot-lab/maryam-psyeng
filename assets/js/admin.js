@@ -16,13 +16,13 @@
       access = await (await fetch(C.accessFile + "?v=" + Date.now())).json();
       const draft = LS("draft"); if (draft) { try { const d = JSON.parse(draft); if (d.updated >= (access.updated || "")) access = d; } catch (_) {} }
       const r = await V.open(access, $("#mk").value, "admin");
-      if (!r.cek) { $("#merr").innerHTML = '<div class="note" style="margin-top:12px">Неверный мастер-ключ</div>'; return; }
+      if (!r.cek) { $("#merr").innerHTML = '<div class="note" style="margin-top:12px">Неверный мастер-ключ<div style="opacity:.6;font-size:12px;margin-top:6px">' + (await V.diag(access, $("#mk").value)) + (r.error ? " · " + r.error : "") + '</div></div>'; return; }
       cek = r.cek; data = r.data; master = $("#mk").value; sessionStorage.setItem("mm_m", master);
       $("#lock").style.display = "none"; $("#adm").style.display = ""; $("#out").style.display = ""; init();
-    } finally { $("#mbtn").textContent = "Войти"; }
+    } catch (err) { $("#merr").innerHTML = '<div class="note" style="margin-top:12px">Ошибка входа<div style="opacity:.6;font-size:12px;margin-top:6px">' + String((err && err.message) || err).slice(0, 160) + " · " + navigator.userAgent.slice(0, 90) + '</div></div>'; } finally { $("#mbtn").textContent = "Войти"; }
   };
   $("#out").onclick = (e) => { e.preventDefault(); sessionStorage.removeItem("mm_m"); location.reload(); };
-  if (sessionStorage.getItem("mm_m")) { $("#mk").value = sessionStorage.getItem("mm_m"); $("#mf").requestSubmit(); }
+  if (sessionStorage.getItem("mm_m")) { $("#mk").value = sessionStorage.getItem("mm_m"); if ($("#mf").requestSubmit) $("#mf").requestSubmit(); else $("#mbtn").click(); }
 
   async function persist() { await V.syncItems(access, data); access.payload = await V.encryptJSON(cek, data); await V.refreshScoped(access, cek, data); access.updated = new Date().toISOString(); LS("draft", JSON.stringify(access)); dirty(true); }
 

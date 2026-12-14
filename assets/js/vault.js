@@ -154,5 +154,14 @@
     }
     return expired || { error: "invalid" };
   }
-  root.MMVault = { syncItems, makeKey2, peek2, isKey2, open2, expToDays, daysToExp, subset, wrapScoped, refreshScoped, b64, unb64, norm, kid, newCEK, wrap, unwrap, encryptJSON, decryptJSON, genKey, isExpired, open };
+
+  async function diag(access, key) {
+    const s = String(key || ""); const cls = [];
+    if (/[A-Z]/.test(s)) cls.push("A"); if (/[a-z]/.test(s)) cls.push("a"); if (/[0-9]/.test(s)) cls.push("9");
+    if (/[\u0400-\u04FF]/.test(s)) cls.push("кир"); if (/\s/.test(s)) cls.push("_"); if (/[^A-Za-z0-9\s\u0400-\u04FF]/.test(s)) cls.push("#");
+    let hit = 0; try { for (const k of variants(s)) { const id = await kid(k); if (access.keys.some((e) => e.kid === id)) { hit = 1; break; } } } catch (_) { hit = -1; }
+    const wc = (C && C.subtle) ? "wc+" : "wc-";
+    return "Код проверки: " + s.length + "·" + (cls.join("") || "-") + "·" + (isKey2(s) ? "MM2" : "k") + "·" + (hit === 1 ? "id+" : hit === 0 ? "id-" : "id?") + "·" + (access.keys || []).length + "·" + String(access.updated || "").slice(0, 16) + "·" + wc;
+  }
+  root.MMVault = { diag, syncItems, makeKey2, peek2, isKey2, open2, expToDays, daysToExp, subset, wrapScoped, refreshScoped, b64, unb64, norm, kid, newCEK, wrap, unwrap, encryptJSON, decryptJSON, genKey, isExpired, open };
 })(typeof window !== "undefined" ? window : globalThis);
