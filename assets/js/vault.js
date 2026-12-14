@@ -121,15 +121,38 @@
     } catch (_) {}
     return { error: "invalid" };
   }
+
+  /* Терпимость к ошибкам ввода: кириллица-двойники (А→A), набор в русской раскладке (ф→A), путаница 0/O и 1/I/L. */
+  const LOOK = { "А":"A","В":"B","Е":"E","Ё":"E","К":"K","М":"M","Н":"H","О":"O","Р":"P","С":"C","Т":"T","У":"Y","Х":"X" };
+  const LAYOUT = { "Й":"Q","Ц":"W","У":"E","К":"R","Е":"T","Н":"Y","Г":"U","Ш":"I","Щ":"O","З":"P","Ф":"A","Ы":"S","В":"D","А":"F","П":"G","Р":"H","О":"J","Л":"K","Д":"L","Я":"Z","Ч":"X","С":"C","М":"V","И":"B","Т":"N","Ь":"M" };
+  function variants(key) {
+    const up = String(key || "").toUpperCase();
+    const bases = new Set([norm(up), norm(up.replace(/./g, (c) => LOOK[c] || c)), norm(up.replace(/./g, (c) => LAYOUT[c] || c))]);
+    const out = new Set();
+    for (const b of bases) {
+      if (!b) continue;
+      const amb = [...b].map((c, i) => ("0O".includes(c) || "1IL".includes(c)) ? i : -1).filter((i) => i >= 0).slice(0, 8);
+      for (let m = 0; m < (1 << amb.length) * 2 && out.size < 600; m++) {
+        const a = [...b];
+        amb.forEach((pos, j) => { const c = a[pos]; const bit = (m >> j) & 1; if ("0O".includes(c)) a[pos] = bit ? (c === "0" ? "O" : "0") : c; else if (m & (1 << amb.length)) a[pos] = bit ? "1" : (c === "1" ? "I" : c); else a[pos] = bit ? (c === "1" ? "L" : "1") : c; });
+        out.add(a.join(""));
+      }
+      out.add(b);
+    }
+    const arr = [...out]; const first = norm(up); return [first, ...arr.filter((x) => x !== first)];
+  }
   async function open(access, key, role) {
     if (isKey2(key)) return role === "admin" ? { error: "invalid" } : open2(access, key);
-    const id = await kid(key);
-    const cands = access.keys.filter((e) => e.kid === id && (!role || e.role === role || (role === "viewer" && e.role === "admin")));
-    for (const e of cands) {
-      try { const cek = await unwrap(e, key); if (isExpired(e)) return { error: "expired", entry: e };
-        const data = await decryptJSON(cek, e.payload || access.payload); return { cek, data, entry: e, scoped: !!e.payload }; } catch (_) {}
+    let expired = null;
+    for (const k of variants(key)) {
+      const id = await kid(k);
+      const cands = access.keys.filter((e) => e.kid === id && (!role || e.role === role || (role === "viewer" && e.role === "admin")));
+      for (const e of cands) {
+        try { const cek = await unwrap(e, k); if (isExpired(e)) { expired = { error: "expired", entry: e }; continue; }
+          const data = await decryptJSON(cek, e.payload || access.payload); return { cek, data, entry: e, scoped: !!e.payload }; } catch (_) {}
+      }
     }
-    return { error: "invalid" };
+    return expired || { error: "invalid" };
   }
   root.MMVault = { syncItems, makeKey2, peek2, isKey2, open2, expToDays, daysToExp, subset, wrapScoped, refreshScoped, b64, unb64, norm, kid, newCEK, wrap, unwrap, encryptJSON, decryptJSON, genKey, isExpired, open };
 })(typeof window !== "undefined" ? window : globalThis);
