@@ -1,6 +1,6 @@
 {
  "v": 2,
- "updated": "2026-12-13T15:52:07.022Z",
+ "updated": "2026-12-14T17:56:00.618Z",
  "keys": [
   {
    "id": "kyqoMuOYt",
@@ -14,15 +14,15 @@
    "ct": "c3pcXOnCXWX4KP6fEFgj/aKlDgf05kvAZo5gKOdRUSnWEUQs3HPJOlYVjaSab3Rk"
   },
   {
-   "id": "kWtflmPiJ",
-   "kid": "eb44fe",
-   "created": "2026-12-13",
+   "id": "keTNGbIL",
+   "kid": "8a3df3",
+   "created": "2026-12-14",
    "label": "Основной ключ доступа к базе",
    "role": "viewer",
    "expires": null,
-   "salt": "Za7OUMYtmWXg6eDAEANJmA==",
-   "iv": "u5gp9lYzXNsCEf8u",
-   "ct": "VRGtzBfxgfwF3rGq//xI8vADysKtoAMHL4FDz/zp7rRihnxC8rcHmpabR+fY9KZi"
+   "salt": "AS61kXTNQraUg9d2zy42Zg==",
+   "iv": "xt29HdMkoXbiCUMI",
+   "ct": "wX3cMJkerhp4hzMOY+XSp3+WHzDb1x2IvNZV21gL7p+BHFpv1fsyhNb9u8F7bA+W"
   }
  ],
  "payload": {
