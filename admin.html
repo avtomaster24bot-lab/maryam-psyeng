@@ -1,13 +1,13 @@
 <!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Админка — Мариам Микаэлян</title><meta name="description" content="Панель управления">
-<meta property="og:title" content="Админка — Мариам Микаэлян"><meta property="og:description" content="Панель управления"><meta property="og:image" content="assets/brand/og.png">
+<title>Админка — Марьям Микаелян</title><meta name="description" content="Панель управления">
+<meta property="og:title" content="Админка — Марьям Микаелян"><meta property="og:description" content="Панель управления"><meta property="og:image" content="assets/brand/og.png">
 <link rel="icon" href="assets/brand/favicon.svg" type="image/svg+xml"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <meta name="robots" content="noindex"><link rel="stylesheet" href="assets/css/style.css"></head>
 <body style="background:#F4EEF4">
-<header class="top"><div class="wrap"><a class="brand" href="index.html"><img src="assets/brand/logo-mark.svg" alt=""><span><b>Мариам Микаэлян</b><small>панель управления</small></span></a>
+<header class="top"><div class="wrap"><a class="brand" href="index.html"><img src="assets/brand/logo-mark.svg" alt=""><span><b>Марьям Микаелян</b><small>панель управления</small></span></a>
 <nav class="menu" style="display:flex"><a href="index.html" target="_blank">Сайт ↗</a><a href="baza.html" target="_blank">База ↗</a><a href="#" id="out" style="display:none">Выйти</a></nav></div></header>
-<div id="lock" class="lockscreen" style="background:none"><div class="card" style="max-width:440px;width:92%;text-align:center"><img src="assets/brand/logo-mark.svg" style="width:80px;margin:0 auto 12px" alt=""><h2>Вход для Мариам</h2><p style="color:var(--muted)">Введите мастер-ключ.</p>
+<div id="lock" class="lockscreen" style="background:none"><div class="card" style="max-width:440px;width:92%;text-align:center"><img src="assets/brand/logo-mark.svg" style="width:80px;margin:0 auto 12px" alt=""><h2>Вход для Марьям</h2><p style="color:var(--muted)">Введите мастер-ключ.</p>
 <form id="mf"><div style="position:relative;margin-bottom:12px"><input id="mk" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" type="password" placeholder="Введите мастер-ключ" style="text-align:center;padding-right:44px;margin-bottom:0"><button type="button" id="mkToggle" aria-label="Показать ключ" title="Показать ключ" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:0;cursor:pointer;font-size:18px;padding:6px;line-height:1;opacity:.7">👁️</button></div><button class="btn btn-plum" style="width:100%" id="mbtn">Войти</button></form><div id="merr"></div></div></div>
 <main id="adm" style="display:none"><div class="wrap" style="padding-bottom:60px">
 <div id="recBanner" class="note" style="display:none;margin:18px 0 0;background:#fde9c9">🛟 <b>Вы вошли по резервному коду.</b> Задайте новый мастер-ключ (вкладка «🚀 Публикация и настройки» → «Сменить мастер-ключ»), опубликуйте изменения и сохраните новый ключ в надёжном месте. <button type="button" class="btn btn-ghost btn-sm" id="recGo" style="margin-left:8px">Задать мастер-ключ →</button></div>
@@ -70,7 +70,7 @@
 <div class="pane" id="p-video"><div class="grid g2">
 <div class="card"><h3>Заставка-визитка (начало каждого эфира)</h3><video src="assets/brand/intro.mp4" controls style="width:100%;border-radius:14px"></video><p><a href="assets/brand/intro.mp4" download>Скачать intro.mp4</a> • <a href="assets/brand/intro.png" download>intro.png</a></p></div>
 <div class="card"><h3>Финальная карточка + музыкальная точка</h3><video src="assets/brand/outro.mp4" controls style="width:100%;border-radius:14px"></video><p><a href="assets/brand/outro.mp4" download>Скачать outro.mp4</a> • <a href="assets/brand/outro.png" download>outro.png</a></p></div></div>
-<div class="card" style="margin-top:22px"><h3>Конструктор команды обработки эфира</h3><p style="color:var(--muted)">Скачанный с Телебосс файл → обрезка начала/конца → заставка + эфир + финал с музыкой → водяной знак «© Мариам Микаэлян».</p>
+<div class="card" style="margin-top:22px"><h3>Конструктор команды обработки эфира</h3><p style="color:var(--muted)">Скачанный с Телебосс файл → обрезка начала/конца → заставка + эфир + финал с музыкой → водяной знак «© Марьям Микаелян».</p>
 <div class="row"><div><label>Файл эфира</label><input id="vIn" value="raw/efir.mp4"></div><div><label>Обрезать в начале (сек или мм:сс)</label><input id="vS" value="00:45"></div><div><label>Обрезать в конце (сек)</label><input id="vE" value="30"></div></div>
 <div class="keybox mono" id="vCmd" style="font-size:14px;text-align:left;white-space:pre-wrap"></div><p style="font-size:14px">Пакетно: <span class="mono">./scripts/process_video.sh --batch raw/ ready/ --start 45 --end 30</span>. Подробно — <a href="https://github.com/avtomaster24bot-lab/maryam-psyeng/blob/main/scripts/README-video.md" target="_blank">инструкция</a>.</p></div></div>
 
@@ -85,7 +85,7 @@
 <label>GitHub токен (fine-grained, доступ Contents: Read and write к репозиторию maryam-psyeng)</label><input id="sGh" type="password" placeholder="github_pat_...">
 <label>Telegram Bot Token (бот — админ канала)</label><input id="sTok" type="password" placeholder="123456:ABC...">
 <label>Канал / chat_id</label><input id="sChat" value="@Maryam_PsyEng">
-<label>Chat ID Мариам для уведомлений (тест)</label><input id="sMe" placeholder="например 123456789">
+<label>Chat ID Марьям для уведомлений (тест)</label><input id="sMe" placeholder="например 123456789">
 <div class="row"><button class="btn btn-plum" id="sSave">Сохранить</button><button class="btn btn-ghost" id="sTest">Тест уведомления</button></div><div id="sMsg"></div></div>
 <div class="card" id="vidCfgCard"><h3>☁️ Хранилище видео (Cloudflare R2)</h3>
 <p style="color:var(--muted);margin-top:0">Сюда загружаются эфиры прямо из админки. Бесплатно до 10 ГБ, файлы до 5 ГБ.</p>
@@ -107,5 +107,5 @@
 <div id="mcHint" style="font-size:13px;color:var(--muted);min-height:20px;margin-bottom:8px"></div><button class="btn btn-ghost" id="mcApply">Применить свой мастер-ключ</button><div id="mcMsg" style="margin-top:12px"></div></div>
 </div></div>
 </div></main>
-<script src="assets/js/config.js?v=1797271696"></script><script src="assets/js/common.js?v=1797271696"></script><script src="assets/js/vault.js?v=1797271696"></script><script src="assets/js/content.js?v=1797271696"></script><script src="assets/js/stories.js?v=1797271696"></script><script src="assets/js/admin.js?v=1797271696"></script>
+<script src="assets/js/config.js?v=1797351809"></script><script src="assets/js/common.js?v=1797351809"></script><script src="assets/js/vault.js?v=1797351809"></script><script src="assets/js/content.js?v=1797351809"></script><script src="assets/js/stories.js?v=1797351809"></script><script src="assets/js/admin.js?v=1797351809"></script>
 </body></html>

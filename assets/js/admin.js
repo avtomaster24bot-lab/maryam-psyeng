@@ -1,4 +1,4 @@
-/* Админка Мариам: ключи, эфиры, контент-план, генератор постов, Stories, публикация */
+/* Админка Марьям: ключи, эфиры, контент-план, генератор постов, Stories, публикация */
 (function () {
   const { C, esc, toast, copy } = window.MM, V = window.MMVault, K = window.MMContent, S = window.MMStories;
   const $ = (s) => document.querySelector(s), $$ = (s) => document.querySelectorAll(s);
@@ -37,7 +37,7 @@
   function scopeLines(e) { if (!Array.isArray(e.scope)) return ""; const t = scopeTitles(e); return "📚 Вам открыто " + t.length + " " + plural(t.length, "эфир", "эфира", "эфиров") + ":\n" + t.map((x) => "• " + x).join("\n") + "\n"; }
   function plural(n, a, b, c) { const m = n % 100, d = n % 10; return m > 10 && m < 15 ? c : d === 1 ? a : d > 1 && d < 5 ? b : c; }
   function clientMsg(key, entry) {
-    return "🤍 Здравствуйте! Ваш доступ к " + (Array.isArray(entry.scope) ? "записям эфиров Мариам Микаэлян открыт." : "базе записей эфиров Мариам Микаэлян открыт.") + "\n\n🔑 Ключ: " + key + "\n" + scopeLines(entry) + (entry.expires ? "⏳ Действует до: " + new Date(entry.expires).toLocaleDateString("ru-RU") + "\n" : "") + "\n👉 Войти: " + SITE + "baza.html?key=" + encodeURIComponent(key) + "\n\nПожалуйста, не передавайте ключ третьим лицам — записи являются авторским материалом. Приятного просмотра! 💞";
+    return "🤍 Здравствуйте! Ваш доступ к " + (Array.isArray(entry.scope) ? "записям эфиров Марьям Микаелян открыт." : "базе записей эфиров Марьям Микаелян открыт.") + "\n\n🔑 Ключ: " + key + "\n" + scopeLines(entry) + (entry.expires ? "⏳ Действует до: " + new Date(entry.expires).toLocaleDateString("ru-RU") + "\n" : "") + "\n👉 Войти: " + SITE + "baza.html?key=" + encodeURIComponent(key) + "\n\nПожалуйста, не передавайте ключ третьим лицам — записи являются авторским материалом. Приятного просмотра! 💞";
   }
   function keyCard(key, entry) {
     const msg = clientMsg(key, entry);
@@ -50,7 +50,7 @@
   const saveJournal = (x) => LS("issued2", JSON.stringify(x.slice(0, 500)));
   const link2 = (key) => SITE + "baza.html?key=" + encodeURIComponent(key);
   function clientMsg2(rec) {
-    return "🤍 Здравствуйте! Ваш доступ к записям эфиров Мариам Микаэлян открыт.\n\n👉 Войти в базу (просто нажмите):\n" + link2(rec.key) + "\n\n" +
+    return "🤍 Здравствуйте! Ваш доступ к записям эфиров Марьям Микаелян открыт.\n\n👉 Войти в базу (просто нажмите):\n" + link2(rec.key) + "\n\n" +
       (rec.mode === "sel" ? scopeLines({ scope: rec.ids }) : "📚 Открыты все эфиры базы.\n") + (rec.expires ? "⏳ Действует до: " + new Date(rec.expires).toLocaleDateString("ru-RU") + "\n" : "") +
       "\n🔑 Ваш ключ (если ссылка не открылась — вставьте его на странице входа):\n" + rec.key + "\n\nПожалуйста, не передавайте ключ третьим лицам — записи являются авторским материалом. Приятного просмотра! 💞";
   }
@@ -135,7 +135,7 @@
     $$("#rcTable [data-rcr]").forEach((b) => b.onclick = async () => { if (!confirm("Отозвать этот резервный код? Отзыв заработает после публикации.")) return; access.keys = access.keys.filter((k) => k.id !== b.dataset.rcr); await persist(); renderRecovery(); renderKeys(); toast("Код отозван — опубликуйте изменения"); });
   }
   function recoveryText(codes) {
-    return "РЕЗЕРВНЫЕ КОДЫ ВОССТАНОВЛЕНИЯ — админка сайта Мариам Микаэлян\nСоздано: " + new Date().toLocaleString("ru-RU") + "\nАдминка: " + SITE + "admin.html\n\n" + codes.map((c, i) => "Код " + (i + 1) + ":  " + c).join("\n") +
+    return "РЕЗЕРВНЫЕ КОДЫ ВОССТАНОВЛЕНИЯ — админка сайта Марьям Микаелян\nСоздано: " + new Date().toLocaleString("ru-RU") + "\nАдминка: " + SITE + "admin.html\n\n" + codes.map((c, i) => "Код " + (i + 1) + ":  " + c).join("\n") +
       "\n\nКак пользоваться: откройте адрес админки и вставьте любой код вместо мастер-ключа. Каждый код — полный вход администратора.\nХраните лист отдельно от компьютера (в сейфе, у доверенного человека). Не фотографируйте и не отправляйте в мессенджеры.\nПосле входа по коду задайте новый мастер-ключ.\n";
   }
   function initSecurity() {
@@ -375,7 +375,7 @@
   function initPub() {
     $("#sGh").value = LS("gh"); $("#sTok").value = LS("tok"); $("#sChat").value = LS("chat") || "@Maryam_PsyEng"; $("#sMe").value = LS("me");
     $("#sSave").onclick = () => { LS("gh", $("#sGh").value.trim()); LS("tok", $("#sTok").value.trim()); LS("chat", $("#sChat").value.trim()); LS("me", $("#sMe").value.trim()); toast("Сохранено в этом браузере"); };
-    $("#sTest").onclick = async () => { const r = await fetch("https://api.telegram.org/bot" + LS("tok") + "/sendMessage", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: LS("me"), text: "🔔 Тест уведомлений с сайта Мариам Микаэлян" }) }).then((x) => x.json()).catch((e) => ({ description: String(e) })); $("#sMsg").innerHTML = '<div class="note ' + (r.ok ? "ok" : "") + '">' + (r.ok ? "Работает ✅" : "Ошибка: " + esc(r.description || "")) + "</div>"; };
+    $("#sTest").onclick = async () => { const r = await fetch("https://api.telegram.org/bot" + LS("tok") + "/sendMessage", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: LS("me"), text: "🔔 Тест уведомлений с сайта Марьям Микаелян" }) }).then((x) => x.json()).catch((e) => ({ description: String(e) })); $("#sMsg").innerHTML = '<div class="note ' + (r.ok ? "ok" : "") + '">' + (r.ok ? "Работает ✅" : "Ошибка: " + esc(r.description || "")) + "</div>"; };
     $("#pDl").onclick = () => dl("access.json", JSON.stringify(access, null, 1));
     $("#pPub").onclick = async () => { $("#pMsg").textContent = "Публикуем…"; try { await ghPut("data/access.json", JSON.stringify(access, null, 1), "Обновление базы эфиров/ключей из админки"); localStorage.removeItem("mm_dirty"); localStorage.removeItem("mm_draft"); dirty(false); $("#pMsg").innerHTML = '<div class="note ok">Опубликовано ✅ Сайт обновится через 1–2 минуты.</div>'; } catch (e) { $("#pMsg").innerHTML = '<div class="note">' + esc(e.message) + "</div>"; } };
     $("#mRotate").onclick = async () => { if (!confirm("Создать новый мастер-ключ? Старый перестанет работать после публикации.")) return; const key = V.genKey("MASTER"); access.keys = access.keys.filter((k) => k.role !== "admin" || k.recovery); access.keys.unshift(await V.wrap(cek, key, { label: "Мастер-ключ (админ)", role: "admin", expires: null })); await persist(); sessionStorage.setItem("mm_m", key); $("#mOut").innerHTML = '<div class="keybox" style="margin-top:12px">' + key + '</div><p class="note">Сохраните ключ и нажмите «Опубликовать».</p>'; renderKeys(); };

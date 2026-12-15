@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Автопостинг в Telegram-канал Мариам Микаэлян (@Maryam_PsyEng).
+"""Автопостинг в Telegram-канал Марьям Микаелян (@Maryam_PsyEng).
 
 Берёт посты из content/queue.json (формируется в admin.html → «Генератор постов» → «В очередь бота»),
 публикует те, у которых approved: true и наступило время publish_at, и отмечает их в content/posted.json.

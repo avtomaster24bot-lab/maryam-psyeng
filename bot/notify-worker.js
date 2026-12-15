@@ -1,10 +1,10 @@
 /**
- * Прокси-бот уведомлений для сайта Мариам Микаэлян (Cloudflare Worker, бесплатный тариф).
- * Сайт отправляет заявку сюда → воркер пересылает её в Telegram Мариам. Токен бота хранится
+ * Прокси-бот уведомлений для сайта Марьям Микаелян (Cloudflare Worker, бесплатный тариф).
+ * Сайт отправляет заявку сюда → воркер пересылает её в Telegram Марьям. Токен бота хранится
  * в секретах воркера и НЕ виден на сайте.
  *
  * Установка (10 минут):
- * 1. @BotFather → /newbot → получить токен. Написать боту /start с аккаунта Мариам.
+ * 1. @BotFather → /newbot → получить токен. Написать боту /start с аккаунта Марьям.
  * 2. Узнать свой chat_id: открыть https://api.telegram.org/bot<ТОКЕН>/getUpdates после /start.
  * 3. dash.cloudflare.com → Workers → Create → вставить этот код → Deploy.
  * 4. Settings → Variables: секреты BOT_TOKEN, CHAT_ID; переменная ALLOWED_ORIGIN = https://avtomaster24bot-lab.github.io

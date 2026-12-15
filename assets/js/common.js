@@ -5,7 +5,7 @@ window.MM = (function () {
   async function copy(t) { try { await navigator.clipboard.writeText(t); return true; } catch (e) { const a = document.createElement("textarea"); a.value = t; document.body.appendChild(a); a.select(); try { document.execCommand("copy"); } catch (_) {} a.remove(); return true; } }
   function tgLink(text) { return "https://t.me/" + C.contacts.telegramUser + (text ? "?text=" + encodeURIComponent(text) : ""); }
   function orderId() { const d = new Date(); return "MM-" + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0") + "-" + Math.random().toString(36).slice(2, 6).toUpperCase(); }
-  /* Отправка заявки: 1) прокси-бот (notifyEndpoint) → мгновенно в Telegram Мариам; 2) иначе открываем её Telegram с готовым текстом */
+  /* Отправка заявки: 1) прокси-бот (notifyEndpoint) → мгновенно в Telegram Марьям; 2) иначе открываем её Telegram с готовым текстом */
   async function notify(type, text, payload) {
     if (C.notifyEndpoint) {
       try { const r = await fetch(C.notifyEndpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type, text, payload, page: location.href }) });

@@ -1,4 +1,4 @@
-/* Генератор Stories 1080×1920 (Telegram, МАКС, Instagram) в фирменном стиле Мариам Микаэлян */
+/* Генератор Stories 1080×1920 (Telegram, МАКС, Instagram) в фирменном стиле Марьям Микаелян */
 window.MMStories = (function () {
   const W = 1080, H = 1920;
   const themes = {
@@ -36,7 +36,7 @@ window.MMStories = (function () {
     const big = !o.title; ctx.fillStyle = th.text; ctx.font = (big ? "500 italic 84px 'Cormorant Garamond', Georgia, serif" : "500 52px Manrope, sans-serif");
     const L2 = wrap(ctx, o.text || "", W - 220), lh2 = big ? 100 : 74; if (big) y = Math.max(y, (H - L2.length * lh2) / 2 + 40);
     L2.forEach((l, i) => ctx.fillText(l, W / 2, y + i * lh2));
-    ctx.fillStyle = th.text; ctx.globalAlpha = .9; ctx.font = "600 44px 'Cormorant Garamond', Georgia, serif"; ctx.fillText("Мариам Микаэлян", W / 2, H - 260);
+    ctx.fillStyle = th.text; ctx.globalAlpha = .9; ctx.font = "600 44px 'Cormorant Garamond', Georgia, serif"; ctx.fillText("Марьям Микаелян", W / 2, H - 260);
     ctx.globalAlpha = .7; ctx.font = "500 28px Manrope, sans-serif"; ctx.fillText("трансперсональный психолог • PsyEng", W / 2, H - 212); ctx.globalAlpha = 1;
     if (o.footer) { ctx.font = "700 34px Manrope, sans-serif"; const tw = ctx.measureText(o.footer).width + 80; ctx.fillStyle = th.accent; roundRect(ctx, W / 2 - tw / 2, H - 170, tw, 72, 36); ctx.fill(); ctx.fillStyle = o.theme === "plum" ? "#2E1A36" : "#FFFFFF"; ctx.fillText(o.footer, W / 2, H - 122); }
     return canvas;

@@ -38,11 +38,11 @@ window.App = (function () {
     if (link) html += '<a class="btn btn-gold" style="width:100%;margin-bottom:12px" target="_blank" href="' + esc(link) + '">💳 Оплатить онлайн</a>';
     if (P.kaspiPhone) html += '<div class="card" style="padding:16px;margin-bottom:10px"><b>Kaspi перевод</b><br><span class="mono" style="font-size:18px">' + esc(P.kaspiPhone) + "</span> " + esc(P.kaspiName) + ' <button class="btn btn-ghost btn-sm" onclick="MM.copy(\'' + esc(P.kaspiPhone) + '\');MM.toast(\'Скопировано\')">Копировать</button></div>';
     if (P.cardRu) html += '<div class="card" style="padding:16px;margin-bottom:10px"><b>Карта / СБП</b><br><span class="mono">' + esc(P.cardRu) + "</span></div>";
-    if (!link && !P.kaspiPhone && !P.cardRu) html += '<div class="note">Реквизиты для оплаты Мариам пришлёт вам в Telegram после заявки. Нажмите кнопку ниже — заявка уйдёт ей.</div>';
-    html += '<p style="font-size:14px;color:var(--muted)">' + esc(P.note) + '</p><button class="btn btn-plum" style="width:100%" id="paid">' + (link || P.kaspiPhone || P.cardRu ? "✅ Я оплатил(а) — сообщить Мариам" : "📩 Отправить заявку Мариам") + "</button>";
+    if (!link && !P.kaspiPhone && !P.cardRu) html += '<div class="note">Реквизиты для оплаты Марьям пришлёт вам в Telegram после заявки. Нажмите кнопку ниже — заявка уйдёт ей.</div>';
+    html += '<p style="font-size:14px;color:var(--muted)">' + esc(P.note) + '</p><button class="btn btn-plum" style="width:100%" id="paid">' + (link || P.kaspiPhone || P.cardRu ? "✅ Я оплатил(а) — сообщить Марьям" : "📩 Отправить заявку Марьям") + "</button>";
     $("#orderBody").innerHTML = html;
     $("#paid").onclick = async () => {
-      const text = "🧾 Заявка " + cur.id + "\nТариф: " + cur.plan.title + " (" + price(cur.plan.price) + ")" + (cur.topic ? "\nТема: " + cur.topic : "") + "\nИмя: " + cur.name + "\nКонтакт: " + cur.contact + "\nСтатус: " + (link || P.kaspiPhone || P.cardRu ? "клиент сообщил об оплате" : "ждёт реквизиты") + "\nС сайта Мариам Микаэлян";
+      const text = "🧾 Заявка " + cur.id + "\nТариф: " + cur.plan.title + " (" + price(cur.plan.price) + ")" + (cur.topic ? "\nТема: " + cur.topic : "") + "\nИмя: " + cur.name + "\nКонтакт: " + cur.contact + "\nСтатус: " + (link || P.kaspiPhone || P.cardRu ? "клиент сообщил об оплате" : "ждёт реквизиты") + "\nС сайта Марьям Микаелян";
       const r = await notify("order", text, cur);
       doneStep(r.via);
     };
@@ -50,8 +50,8 @@ window.App = (function () {
   function doneStep(via) {
     setStep(3);
     $("#orderBody").innerHTML = '<span class="eyebrow">Шаг 3 из 3 • готово</span><h3>Спасибо, ' + esc(cur.name) + '! 🤍</h3>' +
-      (via === "bot" ? '<div class="note ok">Заявка ' + cur.id + " отправлена Мариам.</div>" : '<div class="note">Открылся Telegram Мариам с готовым текстом заявки (он также скопирован) — просто нажмите «Отправить».</div>') +
-      '<ol style="margin-top:16px"><li>Мариам проверит оплату.</li><li>' + (cur.plan.group === "base" ? "Вы получите персональный <b>ключ доступа</b> в Telegram." : "Вы получите подтверждение времени встречи.") + "</li>" + (cur.plan.group === "base" ? '<li>Введите ключ на странице <a href="baza.html">«Вход в базу»</a>.</li>' : "") + '</ol><button class="btn btn-ghost" style="width:100%" onclick="App.closeOrder()">Закрыть</button>';
+      (via === "bot" ? '<div class="note ok">Заявка ' + cur.id + " отправлена Марьям.</div>" : '<div class="note">Открылся Telegram Марьям с готовым текстом заявки (он также скопирован) — просто нажмите «Отправить».</div>') +
+      '<ol style="margin-top:16px"><li>Марьям проверит оплату.</li><li>' + (cur.plan.group === "base" ? "Вы получите персональный <b>ключ доступа</b> в Telegram." : "Вы получите подтверждение времени встречи.") + "</li>" + (cur.plan.group === "base" ? '<li>Введите ключ на странице <a href="baza.html">«Вход в базу»</a>.</li>' : "") + '</ol><button class="btn btn-ghost" style="width:100%" onclick="App.closeOrder()">Закрыть</button>';
   }
   function closeOrder() { modal.classList.remove("open"); }
   modal.addEventListener("click", (e) => { if (e.target === modal) closeOrder(); });
@@ -95,9 +95,9 @@ window.App = (function () {
     e.preventDefault();
     if (!selDate || !selTime) { toast("Выберите дату и время 🌸"); return; }
     const f = new FormData(e.target), plan = C.plans.find((p) => p.id === f.get("plan")), id = orderId();
-    const text = "📅 Запись " + id + "\n" + plan.title + " (" + price(plan.price) + ")\nДата: " + selDate.toLocaleDateString("ru-RU") + " в " + selTime + " " + B.timezoneLabel + "\nИмя: " + f.get("name") + "\nКонтакт: " + f.get("contact") + (f.get("req") ? "\nЗапрос: " + f.get("req") : "") + "\nС сайта Мариам Микаэлян";
+    const text = "📅 Запись " + id + "\n" + plan.title + " (" + price(plan.price) + ")\nДата: " + selDate.toLocaleDateString("ru-RU") + " в " + selTime + " " + B.timezoneLabel + "\nИмя: " + f.get("name") + "\nКонтакт: " + f.get("contact") + (f.get("req") ? "\nЗапрос: " + f.get("req") : "") + "\nС сайта Марьям Микаелян";
     const r = await notify("booking", text, { id, plan: plan.id, date: ds(selDate), time: selTime });
-    $("#bookOk").innerHTML = '<div class="note ' + (r.via === "bot" ? "ok" : "") + '" style="margin-top:12px">' + (r.via === "bot" ? "Заявка " + id + " отправлена! Мариам подтвердит время в Telegram." : "Открылся Telegram Мариам с текстом заявки (он скопирован) — нажмите «Отправить», и она подтвердит время.") + "</div>";
+    $("#bookOk").innerHTML = '<div class="note ' + (r.via === "bot" ? "ok" : "") + '" style="margin-top:12px">' + (r.via === "bot" ? "Заявка " + id + " отправлена! Марьям подтвердит время в Telegram." : "Открылся Telegram Марьям с текстом заявки (он скопирован) — нажмите «Отправить», и она подтвердит время.") + "</div>";
     e.target.reset();
   };
   return { order, closeOrder };

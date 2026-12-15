@@ -1,5 +1,5 @@
 /* Универсальный плеер: YouTube, VK, Rutube, Kinescope, Google Drive, Телебосс, mp4/webm/локальные файлы.
-   Поверх — бейдж авторского права «© Мариам Микаэлян». */
+   Поверх — бейдж авторского права «© Марьям Микаелян». */
 window.MMPlayer = (function () {
   function embed(src) {
     if (!src) return null; let m;
@@ -19,7 +19,7 @@ window.MMPlayer = (function () {
     if (!e) inner = '<div class="empty-video"><div><div style="font-size:42px">🎬</div><b>Запись скоро появится</b><br><small>Видео загружается после обработки (заставка + финал).</small></div></div>';
     else if (e.kind === "video") inner = '<video controls playsinline controlsList="nodownload" oncontextmenu="return false" src="' + esc(e.url) + '"></video>';
     else inner = '<iframe src="' + esc(e.url) + '" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen loading="lazy"></iframe>';
-    el.innerHTML = '<div class="player">' + inner + '<div class="copy-badge"><img src="assets/brand/logo-mark.svg" alt="">© Мариам Микаэлян • @Maryam_PsyEng</div></div>' + (e && e.external ? '<p style="font-size:13px;margin:8px 0 0"><a target="_blank" rel="noopener" href="' + esc(e.external) + '">Не открывается? Смотреть запись в новом окне ↗</a></p>' : "");
+    el.innerHTML = '<div class="player">' + inner + '<div class="copy-badge"><img src="assets/brand/logo-mark.svg" alt="">© Марьям Микаелян • @Maryam_PsyEng</div></div>' + (e && e.external ? '<p style="font-size:13px;margin:8px 0 0"><a target="_blank" rel="noopener" href="' + esc(e.external) + '">Не открывается? Смотреть запись в новом окне ↗</a></p>' : "");
     return { seek(t) { const v = el.querySelector("video"); if (v) { v.currentTime = seconds(t); v.play(); } else if (e && /youtube/.test(e.url)) { el.querySelector("iframe").src = e.url + "&start=" + seconds(t) + "&autoplay=1"; } } };
   }
   return { embed, render, seconds };
