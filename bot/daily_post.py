@@ -22,7 +22,7 @@ SITE = "https://avtomaster24bot-lab.github.io/maryam-psyeng/"
 CONTACT = "@Maryam_psy_eng"
 SIGNATURE = "Марьям Микаелян\nПсихолог · Энергопрактик · Ясновидящая"
 MIN_LEN, MAX_LEN = 600, 1200
-MODELS = ["gemini-2.5-flash", "gemini-flash-latest", "gemini-2.5-flash-lite"]
+MODELS = ["gemini-2.5-flash", "gemini-flash-latest", "gemini-2.5-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash"]
 
 THEMES = [
     "заземление и опора", "внутренний критик", "интуиция и как её слышать", "личные границы",
@@ -85,7 +85,7 @@ def gemini(theme, history):
 
 Требования:
 - Только русский язык, тёплый, бережный, живой голос, обращение «дорогие мои», «любимые» или похожее.
-- Длина от 650 до 1100 символов.
+- Длина строго от 650 до 1050 символов, не длиннее! Считай символы.
 - Лёгкие эмодзи (немного, по делу), можно короткий список или шаги практики.
 - Полностью оригинальный текст: своя мысль, своя практика или вопрос к читателям.
 - Никаких медицинских обещаний, диагнозов, гарантий результата, запугивания.
@@ -127,6 +127,16 @@ def clean(text):
     return text
 
 
+def shorten(text):
+    """Убирает абзацы перед подписью, пока текст не уложится в MAX_LEN (подпись сохраняется)."""
+    sig = SIGNATURE
+    body = text[: text.rfind(sig)].rstrip() if sig in text else text
+    paras = body.split("\n\n")
+    while len(paras) > 2 and len("\n\n".join(paras) + "\n\n" + sig) > MAX_LEN:
+        paras.pop(-2) if len(paras) > 3 else paras.pop()
+    return "\n\n".join(paras).rstrip() + "\n\n" + sig
+
+
 def problems(text, history):
     p = []
     if not (MIN_LEN <= len(text) <= MAX_LEN):
@@ -157,14 +167,60 @@ def from_pool(history):
     return pref[0]
 
 
+def tg(token, method, **params):
+    data = urllib.parse.urlencode(params).encode()
+    req = urllib.request.Request(f"https://api.telegram.org/bot{token}/{method}", data=data)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.loads(r.read().decode())
+    except urllib.error.HTTPError as e:
+        return json.loads(e.read().decode())
+
+
+def channel_find(text, tries=3):
+    """Ищет текст среди последних постов публичного канала. Возвращает id поста, None (не найден) или 'unknown'."""
+    import html, time
+    head = norm(text)[:80]
+    for i in range(tries):
+        try:
+            req = urllib.request.Request("https://t.me/s/Maryam_PsyEng", headers={"User-Agent": "Mozilla/5.0"})
+            page = urllib.request.urlopen(req, timeout=30).read().decode("utf-8", "replace")
+            for part in re.split(r'(?=data-post="Maryam_PsyEng/\d+")', page)[1:]:
+                pid = re.search(r'data-post="Maryam_PsyEng/(\d+)"', part).group(1)
+                tx = re.search(r'<div class="tgme_widget_message_text[^>]*>(.*?)</div>', part, re.S)
+                if not tx:
+                    continue
+                body = html.unescape(re.sub(r"<br\s*/?>", "\n", tx.group(1)))
+                body = html.unescape(re.sub(r"<[^>]+>", "", body))
+                if head and head in norm(body):
+                    return int(pid)
+            return None
+        except Exception as e:
+            print("Не удалось прочитать страницу канала:", type(e).__name__)
+            time.sleep(5)
+    return "unknown"
+
+
 def send(token, chat, text):
-    data = urllib.parse.urlencode({"chat_id": chat, "text": text, "disable_web_page_preview": "false"}).encode()
-    req = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendMessage", data=data)
-    with urllib.request.urlopen(req, timeout=30) as r:
-        res = json.loads(r.read().decode())
-    if not res.get("ok"):
-        raise RuntimeError(res.get("description"))
-    return res["result"]["message_id"]
+    import time
+    for attempt in range(3):
+        try:
+            res = tg(token, "sendMessage", chat_id=chat, text=text, disable_web_page_preview="false")
+            if res.get("ok"):
+                return res["result"]["message_id"]
+            raise RuntimeError("Telegram отказал: " + str(res.get("description")))
+        except RuntimeError:
+            raise
+        except Exception as e:  # сетевой сбой: сообщение могло уйти — проверяем канал, прежде чем повторять
+            print(f"Сбой сети при отправке ({type(e).__name__}), попытка {attempt + 1}. Проверяю канал…")
+            time.sleep(8)
+            found = channel_find(text)
+            if isinstance(found, int):
+                print("Пост всё же опубликован, id", found)
+                return found
+            if found == "unknown":
+                raise RuntimeError("Не удалось проверить канал — повтор не делаю, чтобы не было дубля")
+    raise RuntimeError("Отправить не удалось")
 
 
 def main():
@@ -179,6 +235,9 @@ def main():
     try:
         model, topic, text = gemini(theme, history)
         text = clean(text)
+        if len(text) > MAX_LEN:
+            text = shorten(text)
+            print("Текст Gemini был длинным — сокращён до", len(text), "символов.")
         bad = problems(text, history)
         if bad:
             print("Текст Gemini не прошёл проверку:", ", ".join(bad), "— беру пост из запаса.")
