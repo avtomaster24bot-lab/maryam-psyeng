@@ -1,0 +1,11 @@
+# Деплой воркера уведомлений о заявках (получатель — только Марьям, @Maryam_psy_eng):
+#   npx wrangler deploy --config bot/wrangler.notify.toml
+#   npx wrangler secret put BOT_TOKEN --config bot/wrangler.notify.toml
+#   npx wrangler secret put CHAT_ID  --config bot/wrangler.notify.toml   # chat id Марьям после её /start боту
+name = "maryam-notify"
+main = "notify-worker.js"
+compatibility_date = "2024-11-01"
+workers_dev = true
+
+[vars]
+ALLOWED_ORIGIN = "https://avtomaster24bot-lab.github.io"

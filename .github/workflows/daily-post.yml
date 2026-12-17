@@ -1,0 +1,36 @@
+name: Ежедневный пост в Telegram (@Maryam_PsyEng)
+on:
+  schedule:
+    - cron: "0 5 * * *"   # 05:00 UTC = 10:00 Asia/Almaty
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Только сгенерировать, не публиковать"
+        type: boolean
+        default: false
+permissions:
+  contents: write
+concurrency:
+  group: maryam-daily-post
+  cancel-in-progress: false
+jobs:
+  daily:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Сгенерировать и опубликовать пост дня
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python3 bot/daily_post.py ${{ inputs.dry_run && '--dry-run' || '' }}
+      - name: Сохранить историю публикаций
+        run: |
+          if [ -n "$(git status --porcelain content/daily_history.json)" ]; then
+            git config user.name "maryam-poster-bot"; git config user.email "bot@users.noreply.github.com"
+            git add content/daily_history.json
+            git commit -m "Ежедневный пост: запись в историю"
+            git pull --rebase && git push
+          fi

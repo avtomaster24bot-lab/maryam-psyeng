@@ -32,3 +32,11 @@
 
 ## Хранилище видео (Cloudflare R2)
 Эфиры можно загружать прямо из админки: «База эфиров» → «📤 Загрузить и сохранить видеофайл». До 40 МБ — одним запросом, больше — частями по 25 МБ (многочастная загрузка R2, файлы до 5 ГБ). Код воркера — `bot/video-worker.js` (+ `bot/wrangler.video.toml`), настройка — «Публикация и настройки» → «Хранилище видео (Cloudflare R2)», пошаговая инструкция там же. Ссылки вида `/v/<случайный ключ>/файл.mp4` воспроизводятся в плеере с перемоткой (HTTP Range).
+
+## Telegram-бот @Maryam_PsyEng_Bot
+
+- **Автопостинг из очереди** (каждый час): `.github/workflows/poster.yml` + `bot/poster.py`. Публикует одобренные посты из `content/queue.json`, время которых наступило.
+- **Ежедневный пост** (каждый день в 10:00 по Алматы): `.github/workflows/daily-post.yml` + `bot/daily_post.py`. Бот сам пишет один оригинальный пост через Gemini и публикует его в @Maryam_PsyEng. Если Gemini недоступен, берётся пост из запаса `content/daily_pool.json`. История — `content/daily_history.json` (темы и тексты не повторяются; второй пост в тот же день не публикуется). Пробный прогон без публикации: `python3 bot/daily_post.py --dry-run`.
+- **Секреты репозитория** (Settings → Secrets and variables → Actions): `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `GEMINI_API_KEY`.
+- **Как поставить ежедневный пост на паузу:** GitHub → вкладка Actions → слева «Ежедневный пост в Telegram (@Maryam_PsyEng)» → «⋯» → **Disable workflow**. Включить обратно — там же, **Enable workflow**. Так же можно остановить почасовой автопостинг из очереди.
+- **Уведомления о заявках** приходят только Марьям (@Maryam_psy_eng): воркер `maryam-notify` (`bot/notify-worker.js`, `bot/wrangler.notify.toml`). После того как Марьям нажмёт /start у бота, её chat id записывается в секрет `CHAT_ID` воркера, а адрес воркера — в `notifyEndpoint` (`assets/js/config.js`).
