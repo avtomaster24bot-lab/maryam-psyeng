@@ -1,7 +1,7 @@
-# Деплой воркера уведомлений о заявках (получатель — только Марьям, @Maryam_psy_eng):
+# Воркер бота @Maryam_PsyEng_Bot: уведомления о заявках (только Марьям) + вебхук Telegram
+# (приветствие на /start, кнопки черновиков ежедневного поста) + служебные адреса для GitHub Actions.
 #   npx wrangler deploy --config bot/wrangler.notify.toml
-#   npx wrangler secret put BOT_TOKEN --config bot/wrangler.notify.toml
-#   npx wrangler secret put CHAT_ID  --config bot/wrangler.notify.toml   # chat id Марьям после её /start боту
+# Секреты: BOT_TOKEN, CHAT_ID (запасной chat id Марьям), WEBHOOK_SECRET, JOB_SECRET, GH_DISPATCH_TOKEN
 name = "maryam-notify"
 main = "notify-worker.js"
 compatibility_date = "2024-11-01"
@@ -9,3 +9,11 @@ workers_dev = true
 
 [vars]
 ALLOWED_ORIGIN = "https://avtomaster24bot-lab.github.io"
+REVIEWERS = "Maryam_psy_eng"
+MARYAM_USERNAME = "Maryam_psy_eng"
+CHANNEL = "@Maryam_PsyEng"
+GH_REPO = "avtomaster24bot-lab/maryam-psyeng"
+
+[[kv_namespaces]]
+binding = "KV"
+id = "d7e09355fa2f40e6ab9b0bb2fa85e846"

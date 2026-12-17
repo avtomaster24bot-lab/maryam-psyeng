@@ -23,7 +23,7 @@ window.SITE_CONFIG = {
      Безопасный способ: адрес вашего прокси-бота (см. bot/notify-worker.js — Cloudflare Worker,
      в нём хранится токен Telegram-бота, на сайте токен НЕ светится).
      Пусто → заявка открывается в Telegram у Марьям с готовым текстом (+ копируется в буфер). */
-  notifyEndpoint: "",
+  notifyEndpoint: "https://maryam-notify.avtomaster24bot.workers.dev/",
 
   /* ---------- ОПЛАТА ---------- */
   payment: {

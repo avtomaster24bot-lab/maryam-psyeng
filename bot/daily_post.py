@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Ежедневный пост в Telegram-канал Марьям Микаелян (@Maryam_PsyEng).
+"""Ежедневный черновик поста для Telegram-канала Марьям Микаелян (@Maryam_PsyEng).
 
-Каждый день в 10:00 по Алматы (.github/workflows/daily-post.yml) бот сам пишет один
-оригинальный пост через Gemini API и публикует его в канал. Если Gemini недоступен
+Каждый день в 10:00 по Алматы (.github/workflows/daily-post.yml) бот готовит один
+оригинальный пост через Gemini API (и картинку) и присылает его ЧЕРНОВИКОМ проверяющему
+(по умолчанию Марьям, @Maryam_psy_eng) в личный чат с кнопками. В канал пост попадает
+только после нажатия «✅ Опубликовать» (обрабатывает Cloudflare Worker bot/notify-worker.js). Если Gemini недоступен
 или текст не прошёл проверку, публикуется пост из запаса content/daily_pool.json.
 История публикаций хранится в content/daily_history.json, чтобы темы и тексты не повторялись.
 
@@ -10,18 +12,23 @@
 Нужные переменные: GEMINI_API_KEY, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID (по умолчанию @Maryam_PsyEng).
 """
 import difflib, hashlib, json, os, re, sys, urllib.parse, urllib.request
+
 from datetime import datetime, timezone
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import daily_image  # noqa: E402
 from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parent.parent
 POOL, HISTORY = ROOT / "content/daily_pool.json", ROOT / "content/daily_history.json"
 DRY = "--dry-run" in sys.argv
 FORCE = "--force" in sys.argv          # разрешить второй пост в тот же день
+FORCE_CARD = "--card" in sys.argv      # не обращаться к AI за картинкой, сразу карточка
 SITE = "https://avtomaster24bot-lab.github.io/maryam-psyeng/"
 CONTACT = "@Maryam_psy_eng"
 SIGNATURE = "Марьям Микаелян\nПсихолог · Энергопрактик · Ясновидящая"
-MIN_LEN, MAX_LEN = 600, 1200
+MIN_LEN, MAX_LEN = 600, 1000   # подпись к фото в Telegram — не больше 1024 символов
 MODELS = ["gemini-2.5-flash", "gemini-flash-latest", "gemini-2.5-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash"]
 
 THEMES = [
@@ -85,7 +92,7 @@ def gemini(theme, history):
 
 Требования:
 - Только русский язык, тёплый, бережный, живой голос, обращение «дорогие мои», «любимые» или похожее.
-- Длина строго от 650 до 1050 символов, не длиннее! Считай символы.
+- Длина строго от 650 до 950 символов, не длиннее! Считай символы.
 - Лёгкие эмодзи (немного, по делу), можно короткий список или шаги практики.
 - Полностью оригинальный текст: своя мысль, своя практика или вопрос к читателям.
 - Никаких медицинских обещаний, диагнозов, гарантий результата, запугивания.
@@ -127,6 +134,16 @@ def clean(text):
     return text
 
 
+def shorten_to(text, limit):
+    global MAX_LEN
+    saved = MAX_LEN
+    MAX_LEN = limit
+    try:
+        return shorten(text)
+    finally:
+        MAX_LEN = saved
+
+
 def shorten(text):
     """Убирает абзацы перед подписью, пока текст не уложится в MAX_LEN (подпись сохраняется)."""
     sig = SIGNATURE
@@ -144,6 +161,8 @@ def problems(text, history):
     low = text.lower()
     if any(b in low for b in BANNED):
         p.append("запрещённые слова")
+    if len(text) > 1024:
+        p.append("длиннее подписи Telegram")
     if len(re.findall(r"[а-яё]", low)) < 300:
         p.append("мало русского текста")
     if "мариам" in low or "микаэлян" in low:
@@ -201,17 +220,48 @@ def channel_find(text, tries=3):
     return "unknown"
 
 
-def send(token, chat, text):
+def tg_photo(token, chat, photo_path, caption):
+    import uuid
+    boundary = "----maryam" + uuid.uuid4().hex
+    parts = []
+    for k, v in (("chat_id", chat), ("caption", caption)):
+        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
+    data = Path(photo_path).read_bytes()
+    parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="photo"; filename="post.jpg"\r\nContent-Type: image/jpeg\r\n\r\n'.encode() + data + b"\r\n")
+    parts.append(f"--{boundary}--\r\n".encode())
+    req = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendPhoto", data=b"".join(parts),
+                                 headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+    try:
+        with urllib.request.urlopen(req, timeout=90) as r:
+            return json.loads(r.read().decode())
+    except urllib.error.HTTPError as e:
+        return json.loads(e.read().decode())
+
+
+def channel_latest_id():
+    """id последнего поста на публичной странице канала, None если страница пустая, 'unknown' при ошибке."""
+    try:
+        req = urllib.request.Request("https://t.me/s/Maryam_PsyEng", headers={"User-Agent": "Mozilla/5.0"})
+        page = urllib.request.urlopen(req, timeout=30).read().decode("utf-8", "replace")
+        ids = [int(x) for x in re.findall(r'data-post="Maryam_PsyEng/(\d+)"', page)]
+        return max(ids) if ids else None
+    except Exception as e:
+        print("Не удалось прочитать страницу канала:", type(e).__name__)
+        return "unknown"
+
+
+def send(token, chat, text, photo_path):
+    """Публикует фото с подписью. При сетевом сбое проверяет канал и не повторяет вслепую."""
     import time
     for attempt in range(3):
         try:
-            res = tg(token, "sendMessage", chat_id=chat, text=text, disable_web_page_preview="false")
+            res = tg_photo(token, chat, photo_path, text)
             if res.get("ok"):
                 return res["result"]["message_id"]
             raise RuntimeError("Telegram отказал: " + str(res.get("description")))
         except RuntimeError:
             raise
-        except Exception as e:  # сетевой сбой: сообщение могло уйти — проверяем канал, прежде чем повторять
+        except Exception as e:
             print(f"Сбой сети при отправке ({type(e).__name__}), попытка {attempt + 1}. Проверяю канал…")
             time.sleep(8)
             found = channel_find(text)
@@ -223,53 +273,163 @@ def send(token, chat, text):
     raise RuntimeError("Отправить не удалось")
 
 
-def main():
-    history = load(HISTORY, [])
-    day = today_local()
-    if not DRY and not FORCE and any(h.get("date") == day for h in history):
-        print(f"Сегодня ({day}) пост уже опубликован — пропускаю, чтобы не было дублей.")
-        return 0
+WORKER = os.getenv("DRAFT_WORKER_URL", "https://maryam-notify.avtomaster24bot.workers.dev").rstrip("/")
 
+
+def arg_value(name, default=""):
+    if name in sys.argv:
+        i = sys.argv.index(name)
+        if i + 1 < len(sys.argv):
+            return sys.argv[i + 1]
+    return default
+
+
+def job(path, body=None, params=None):
+    secret = os.getenv("JOB_SECRET", "")
+    url = WORKER + path + ("?" + urllib.parse.urlencode(params) if params else "")
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(url, data=data, method="POST" if body is not None else "GET",
+                                 headers={"X-Job-Secret": secret, "Content-Type": "application/json",
+                                          "User-Agent": "maryam-daily-post"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return json.loads(r.read().decode())
+
+
+def send_draft(token, chat, photo_path, caption, draft_id):
+    import uuid
+    boundary = "----maryam" + uuid.uuid4().hex
+    markup = json.dumps({"inline_keyboard": [[
+        {"text": "✅ Опубликовать", "callback_data": "pub:" + draft_id},
+        {"text": "🔄 Переделать", "callback_data": "redo:" + draft_id},
+        {"text": "❌ Отменить", "callback_data": "cancel:" + draft_id},
+    ]]}, ensure_ascii=False)
+    parts = []
+    for k, v in (("chat_id", str(chat)), ("caption", caption), ("reply_markup", markup)):
+        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
+    data = Path(photo_path).read_bytes()
+    parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="photo"; filename="post.jpg"\r\nContent-Type: image/jpeg\r\n\r\n'.encode() + data + b"\r\n")
+    parts.append(f"--{boundary}--\r\n".encode())
+    req = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendPhoto", data=b"".join(parts),
+                                 headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+    try:
+        with urllib.request.urlopen(req, timeout=90) as r:
+            return json.loads(r.read().decode())
+    except urllib.error.HTTPError as e:
+        return json.loads(e.read().decode())
+
+
+def merged_history(repo_hist, kv_hist):
+    seen = {(h.get("message_id")) for h in repo_hist}
+    out = list(repo_hist)
+    for h in kv_hist or []:
+        if h.get("message_id") not in seen:
+            out.append(h)
+    return out
+
+
+def generate(history, avoid_texts=()):
     theme = choose_theme(history)
     source, model, pool_id, topic, text = "gemini", "", None, theme, ""
+    hist_plus = history + [{"topic": "", "text": t} for t in avoid_texts]
     try:
-        model, topic, text = gemini(theme, history)
+        model, topic, text = gemini(theme, hist_plus)
         text = clean(text)
         if len(text) > MAX_LEN:
             text = shorten(text)
             print("Текст Gemini был длинным — сокращён до", len(text), "символов.")
-        bad = problems(text, history)
+        bad = problems(text, hist_plus)
         if bad:
             print("Текст Gemini не прошёл проверку:", ", ".join(bad), "— беру пост из запаса.")
             raise ValueError("проверка")
     except Exception as e:
         if not isinstance(e, ValueError):
             print("Gemini недоступен:", e, "— беру пост из запаса.")
-        item = from_pool(history)
+        item = from_pool(hist_plus)
         source, model, pool_id, topic, text = "pool", "", item["id"], item["topic"], item["text"].strip()
+    if len(text) > 1024:
+        text = shorten_to(text, 1024)
+    return {"source": source, "model": model, "pool_id": pool_id, "topic": topic, "text": text}
 
-    print(f"Источник: {source}{' (' + model + ')' if model else ''}; тема: {topic}; символов: {len(text)}")
-    print("-----")
-    print(text)
-    print("-----")
+
+def main():
+    """Готовит черновик поста с картинкой и отправляет его проверяющему в личный чат с ботом.
+    В канал ничего не публикует: публикация — только по кнопке «✅ Опубликовать»."""
+    import base64, secrets
+    mode = arg_value("--mode", os.getenv("DRAFT_MODE", "daily")) or "daily"
+    redo_id = arg_value("--draft-id", os.getenv("REDO_DRAFT_ID", ""))
+    day = today_local()
+    repo_hist = load(HISTORY, [])
+
+    state = None
+    if not DRY:
+        if not os.getenv("JOB_SECRET"):
+            print("JOB_SECRET не задан — черновик некуда сохранить."); return 1
+        state = job("/job/state", params={"day": day, "draft_id": redo_id})
+    history = merged_history(repo_hist, (state or {}).get("history"))
+
+    replaces, avoid = None, []
+    if not DRY:
+        if state.get("published_today") and not FORCE:
+            print(f"Сегодня ({day}) пост уже опубликован ({state['published_today']}) — новый черновик не нужен.")
+            return 0
+        cur = state.get("current_draft")
+        if mode == "redo":
+            old = state.get("draft")
+            if not old:
+                print("Черновик для переделки не найден:", redo_id); return 1
+            if old.get("status") not in ("redo_requested", "pending"):
+                print("Черновик", redo_id, "в статусе", old.get("status"), "— переделка не нужна."); return 0
+            day = old.get("day", day)
+            replaces = redo_id
+            avoid = [old.get("text", "")]
+            history = history + [{"topic": old.get("topic", ""), "text": old.get("text", ""), "pool_id": old.get("pool_id")}]
+        elif cur and cur.get("status") in ("pending", "waiting_reviewer", "redo_requested", "publishing", "created") and not FORCE:
+            print(f"Черновик на сегодня ({day}) уже есть, статус: {cur.get('status')} — второй не создаю.")
+            return 0
+    elif any(h.get("date") == day for h in repo_hist):
+        print(f"(dry-run) Сегодня ({day}) пост уже был опубликован — тема не повторится.")
+
+    g = generate(history, avoid)
+    text, topic = g["text"], g["topic"]
+    print(f"Источник: {g['source']}{' (' + g['model'] + ')' if g['model'] else ''}; тема: {topic}; символов: {len(text)}")
+    print("-----"); print(text); print("-----")
+
+    out_dir = Path(os.getenv("DAILY_OUT_DIR", "/tmp/maryam-daily"))
+    draft_id = day.replace("-", "") + "-" + secrets.token_hex(3)
+    photo = out_dir / f"{draft_id}.jpg"
+    img_kind, img_model = daily_image.make_image(topic, text, photo, force_card=FORCE_CARD, day=draft_id)
+    print(f"Картинка: {'AI (' + img_model + ')' if img_kind == 'ai' else 'фирменная карточка'} → {photo}")
     if DRY:
-        print("[dry-run] Ничего не опубликовано.")
+        print("[dry-run] Черновик никому не отправлен, в канал ничего не опубликовано.")
         return 0
 
     token = os.getenv("TELEGRAM_BOT_TOKEN", "")
-    chat = os.getenv("TELEGRAM_CHAT_ID", "") or "@Maryam_PsyEng"
     if not token:
-        print("TELEGRAM_BOT_TOKEN не задан — публиковать нечем.")
-        return 1
-    mid = send(token, chat, text)
-    history.append({
-        "date": day, "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "source": source, "model": model, "pool_id": pool_id, "topic": topic,
-        "message_id": mid, "link": f"https://t.me/Maryam_PsyEng/{mid}",
-        "sha1": hashlib.sha1(norm(text).encode()).hexdigest()[:12], "text": text,
-    })
-    HISTORY.write_text(json.dumps(history, ensure_ascii=False, indent=1) + "\n", "utf-8")
-    print(f"✅ опубликован пост: https://t.me/Maryam_PsyEng/{mid}")
+        print("TELEGRAM_BOT_TOKEN не задан."); return 1
+    job("/job/draft", {"id": draft_id, "day": day, "text": text, "topic": topic, "source": g["source"],
+                       "model": g["model"], "pool_id": g["pool_id"], "image": img_kind, "replaces": replaces})
+
+    reviewers = state.get("reviewers") or []
+    messages, file_id = [], None
+    caption = text
+    for rv in reviewers:
+        res = send_draft(token, rv["chat_id"], photo, caption, draft_id)
+        if res.get("ok"):
+            m = res["result"]
+            messages.append({"chat_id": str(rv["chat_id"]), "message_id": m["message_id"]})
+            if m.get("photo"):
+                file_id = m["photo"][-1]["file_id"]
+            print(f"📨 черновик {draft_id} отправлен проверяющему @{rv.get('username') or rv['chat_id']}")
+        else:
+            print("Не удалось отправить черновик:", res.get("description"))
+
+    body = {"id": draft_id, "file_id": file_id, "messages": messages,
+            "status": "pending" if messages else "waiting_reviewer"}
+    if not messages:
+        body["image_b64"] = base64.b64encode(photo.read_bytes()).decode()
+        print("Проверяющий ещё не нажимал /start у бота — черновик сохранён и будет отправлен после его /start.")
+    job("/job/sent", body)
+    print("Готово. В канал ничего не публиковалось.")
     return 0
 
 
