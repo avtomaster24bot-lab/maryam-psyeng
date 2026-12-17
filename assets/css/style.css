@@ -14,7 +14,7 @@ header.top .wrap{display:flex;align-items:center;gap:18px;height:70px}
 .brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--plum)}.brand img{width:42px;height:42px}.brand b{font:600 22px 'Cormorant Garamond',serif;display:block;line-height:1}.brand small{font-size:11px;letter-spacing:.14em;color:var(--muted);text-transform:uppercase}
 nav.menu{margin-left:auto;display:flex;gap:20px}nav.menu a{text-decoration:none;color:var(--ink);font-size:15px;opacity:.8}nav.menu a:hover{opacity:1;color:var(--violet)}
 .burger{display:none;margin-left:auto;background:none;border:0;font-size:28px;color:var(--plum);cursor:pointer}
-@media(max-width:1080px){nav.menu{display:none;position:absolute;top:70px;left:0;right:0;background:var(--cream);flex-direction:column;padding:16px 22px;box-shadow:var(--sh)}nav.menu.open{display:flex}.burger{display:block}header.top .btn{display:none}}
+@media(max-width:1339px){nav.menu{display:none;position:absolute;top:70px;left:0;right:0;background:var(--cream);flex-direction:column;padding:16px 22px;box-shadow:var(--sh)}nav.menu.open{display:flex}.burger{display:block}header.top .btn{display:none}}
 .hero{position:relative;overflow:hidden;padding:80px 0 90px;background:radial-gradient(900px 500px at 85% 10%,rgba(232,180,188,.55),transparent 60%),radial-gradient(700px 500px at 0% 100%,rgba(201,164,92,.25),transparent 60%)}
 .hero .wrap{display:grid;grid-template-columns:1.2fr .8fr;gap:50px;align-items:center}
 .eyebrow{display:inline-block;font-size:13px;letter-spacing:.18em;text-transform:uppercase;color:var(--violet);background:rgba(107,63,115,.08);padding:8px 14px;border-radius:999px;margin-bottom:18px}
@@ -119,4 +119,8 @@ canvas.story{width:100%;max-width:340px;border-radius:18px;box-shadow:var(--sh);
 .lb-prev{left:12px}.lb-next{right:12px}
 @media(max-width:620px){.lightbox{padding:64px 10px 16px}.lb-nav{top:auto;bottom:14px;transform:none;width:44px;height:44px}.lb-prev{left:calc(50% - 60px)}.lb-next{right:calc(50% - 60px)}.lightbox{padding-bottom:70px}.lightbox img{max-height:calc(100vh - 230px)}.lightbox figcaption b{font-size:19px}}
 
-@media(min-width:1081px){nav.menu{gap:16px}nav.menu a{white-space:nowrap;font-size:14.5px}.brand span{white-space:nowrap}}
+@media(min-width:1340px){nav.menu{gap:16px}nav.menu a{white-space:nowrap;font-size:14.5px}.brand span{white-space:nowrap}}
+/* длинный титул под именем в шапке */
+.brand{flex-shrink:0}.brand small{white-space:nowrap}
+@media(max-width:400px){.brand small{font-size:9px;letter-spacing:.05em}}
+@media(max-width:340px){.brand small{font-size:8px;letter-spacing:.02em}.brand b{font-size:20px}}

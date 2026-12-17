@@ -2,7 +2,7 @@
 
 **Сайт:** https://avtomaster24bot-lab.github.io/maryam-psyeng/ · **База эфиров:** `/baza.html` · **Админка:** `/admin.html`
 
-Трансперсональный психолог с английским уклоном · Telegram: [@Maryam_PsyEng](https://t.me/Maryam_PsyEng)
+Психолог, энергопрактик и ясновидящая · Telegram: [@Maryam_PsyEng](https://t.me/Maryam_PsyEng)
 
 ## Что внутри
 | Часть | Файлы |
