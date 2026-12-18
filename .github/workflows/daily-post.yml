@@ -9,7 +9,7 @@ on:
         type: boolean
         default: false
       mode:
-        description: "daily — черновик дня, redo — новый вариант по кнопке «Переделать»"
+        description: "daily — черновик дня, redo — новый вариант по кнопке «Переделать», create — новый пост из админки или бота"
         type: string
         default: "daily"
       draft_id:
@@ -20,6 +20,10 @@ on:
         description: "auto — фото, в воскресенье видео; photo или video — принудительно"
         type: string
         default: "auto"
+      request_id:
+        description: "id запроса на новый пост (mode=create)"
+        type: string
+        default: ""
 permissions:
   contents: read
 concurrency:
@@ -45,4 +49,5 @@ jobs:
         run: |
           python3 bot/daily_post.py ${{ inputs.dry_run && '--dry-run' || '' }} \
             --mode "${{ inputs.mode || 'daily' }}" --draft-id "${{ inputs.draft_id || '' }}" \
-            --format "${{ inputs.format || 'auto' }}"
+            --format "${{ inputs.format || 'auto' }}" \
+            --request-id "${{ inputs.request_id || '' }}"

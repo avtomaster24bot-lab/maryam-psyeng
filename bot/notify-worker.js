@@ -45,6 +45,8 @@ function buttons(id) {
     { text: "✅ Опубликовать", callback_data: "pub:" + id },
     { text: "🔄 Переделать", callback_data: "redo:" + id },
     { text: "❌ Отменить", callback_data: "cancel:" + id },
+  ], [
+    { text: "✏️ Править", callback_data: "edit:" + id },
   ]] };
 }
 
@@ -121,7 +123,7 @@ async function sendStoredDraft(env, d, chat_id) {
     d.messages.push({ chat_id: String(chat_id), message_id: res.result.message_id });
     if (res.result.photo) d.file_id = res.result.photo[res.result.photo.length - 1].file_id;
     if (res.result.video) d.file_id = res.result.video.file_id;
-    d.status = "pending";
+    if (d.status !== "scheduled") d.status = "pending";
     d.sent_at = new Date().toISOString();
     return true;
   }
@@ -135,7 +137,7 @@ async function sendDraftTo(env, d, chat_id) {
   if (res.ok) {
     d.messages = d.messages || [];
     d.messages.push({ chat_id: String(chat_id), message_id: res.result.message_id });
-    d.status = "pending";
+    if (d.status !== "scheduled") d.status = "pending";
     d.sent_at = new Date().toISOString();
   }
   return res.ok;
@@ -158,8 +160,9 @@ async function onCallback(env, cq) {
     if (d.status === "cancelled") { await answer("Этот черновик был отменён."); return; }
     if (d.status === "superseded") { await answer("Этот вариант заменён новым — смотрите свежий черновик ниже."); return; }
     if (d.status === "publishing") { await answer("Публикация уже идёт…"); return; }
-    const dayDone = await kvGet(env, "published:" + d.day);
+    const dayDone = d.manual ? null : await kvGet(env, "published:" + d.day);
     if (dayDone) { await answer("Сегодня пост уже опубликован: " + dayDone, true); return; }
+    if (!d.file_id) { await answer("У черновика нет файла.", true); return; }
 
     d.status = "publishing";
     await kvPut(env, "draft:" + id, d);
@@ -181,7 +184,7 @@ async function onCallback(env, cq) {
     d.published_at = new Date().toISOString();
     d.published_by = from.username || String(from.id);
     await kvPut(env, "draft:" + id, d);
-    await kvPut(env, "published:" + d.day, d.link);
+    if (!d.manual) await kvPut(env, "published:" + d.day, d.link);
     const hist = await publishedHistory(env);
     hist.push({
       date: d.day, at: d.published_at, source: d.source, model: d.model || "", pool_id: d.pool_id || null,
@@ -224,6 +227,13 @@ async function onCallback(env, cq) {
     await answer("Готовлю новый вариант");
     return;
   }
+  if (action === "edit") {
+    if (!["pending", "scheduled", "waiting_reviewer"].includes(d.status)) { await answer("Этот черновик уже нельзя править.", true); return; }
+    await kvPut(env, "edit:" + chat.id, { draft_id: id, at: new Date().toISOString() });
+    await tg(env, "sendMessage", { chat_id: chat.id, text: "✏️ Пришлите новый текст поста одним сообщением (до 1024 символов). Картинка останется прежней.\nОтменить правку: /cancel" });
+    await answer("Жду новый текст");
+    return;
+  }
   await answer("Неизвестная кнопка");
 }
 
@@ -231,11 +241,12 @@ async function onMessage(env, msg) {
   const chat = msg.chat || {};
   await rememberUser(env, msg.from, chat);
   if (chat.type !== "private") return;
+  if (await handleCommand(env, msg)) return;
   const text = String(msg.text || "");
   if (/^\/start/.test(text)) {
     const who = isReviewer(env, msg.from) ? "reviewer" : "guest";
     const greet = who === "reviewer"
-      ? "Здравствуйте, Марьям! 🌿\n\nЯ бот вашего сайта. Сюда будут приходить:\n• заявки и записи с сайта;\n• черновики ежедневных постов с кнопками «✅ Опубликовать», «🔄 Переделать», «❌ Отменить».\n\nБез вашего «Опубликовать» в канал ничего не уходит. 🤍"
+      ? "Здравствуйте! 🌿\n\nЯ бот сайта Марьям Микаелян. Сюда будут приходить:\n• заявки и записи с сайта;\n• черновики ежедневных постов с кнопками «✅ Опубликовать», «🔄 Переделать», «❌ Отменить», «✏️ Править».\nКоманды: /help\n\nВ канал ничего не уходит, пока не нажата кнопка «✅ Опубликовать». 🤍"
       : "Здравствуйте! 🌿\n\nЭто бот сайта Марьям Микаелян — «Психолог · Энергопрактик · Ясновидящая». Спасибо, что заглянули!\n\nСайт: https://avtomaster24bot-lab.github.io/maryam-psyeng/";
     await tg(env, "sendMessage", { chat_id: chat.id, text: greet, disable_web_page_preview: true });
     // если проверяющий только что подключился — присылаем ожидающие черновики
@@ -250,6 +261,12 @@ async function onMessage(env, msg) {
         if (d) await kvPut(env, "draft:" + id, d);
       }
       await kvPut(env, "drafts:waiting", left);
+      for (const d of await listDrafts(env)) {
+        if (!["pending", "scheduled"].includes(d.status)) continue;
+        if ((d.messages || []).some((m) => String(m.chat_id) === String(chat.id))) continue;
+        if (d.file_id) await sendDraftTo(env, d, chat.id); else await sendStoredDraft(env, d, chat.id);
+        await kvPut(env, "draft:" + d.id, d);
+      }
     }
   } else if (/^\/(id|myid)/.test(text)) {
     await tg(env, "sendMessage", { chat_id: chat.id, text: "Ваш chat id: " + chat.id });
@@ -275,6 +292,9 @@ async function jobApi(req, env, url) {
       current_draft: current ? await kvGet(env, "draft:" + current) : null,
       draft: draftId ? await kvGet(env, "draft:" + draftId) : null,
       history: hist,
+      recent_drafts: (await listDrafts(env))
+        .filter((d) => Date.now() - Date.parse(d.created_at || (d.day + "T00:00:00Z")) < 15 * 864e5)
+        .map((d) => ({ date: d.day, topic: d.topic || "", text: d.text || "", pool_id: d.pool_id || null, status: d.status, draft_id: d.id })),
       waiting: (await kvGet(env, "drafts:waiting")) || [],
       repo_hist: repoHist,
     });
@@ -288,9 +308,39 @@ async function jobApi(req, env, url) {
       source: body.source || "", model: body.model || "", pool_id: body.pool_id || null, image: body.image || "",
       status: "created", messages: [], created_at: new Date().toISOString(), replaces: body.replaces || null,
       media: body.media === "video" ? "video" : "photo", track: body.track || null,
+      manual: !!body.manual, delivery: body.delivery || "",
     };
+    if (d.replaces && !d.manual) {
+      const prev = await kvGet(env, "draft:" + d.replaces);
+      if (prev && prev.manual) d.manual = true;   // переделка ручного поста остаётся отдельным постом
+    }
     await kvPut(env, "draft:" + id, d);
     return json({ ok: true });
+  }
+
+  if (path === "/job/request") {
+    const r = await kvGet(env, "req:" + url.searchParams.get("id"));
+    if (!r) return json({ ok: false, error: "no request" }, 404);
+    let photo_b64 = "";
+    if (r.tg_photo) {
+      const f = await fetchTelegramFile(env, r.tg_photo);
+      if (f) { const b = new Uint8Array(f.buf); let s2 = ""; for (let i = 0; i < b.length; i += 0x8000) s2 += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); photo_b64 = btoa(s2); }
+    }
+    return json({ ok: true, request: { ...r, image_b64: r.image_b64 || photo_b64 } });
+  }
+
+  if (path === "/job/publish" && req.method === "POST") {
+    const d = await kvGet(env, "draft:" + body.id);
+    if (!d) return json({ ok: false, error: "no draft" }, 404);
+    if (body.delivery === "schedule") {
+      d.status = "scheduled"; d.publish_at = body.publish_at; d.delivery = "schedule";
+      await kvPut(env, "draft:" + d.id, d);
+      await deliverToReviewers(env, d);
+      await refreshDraftMessages(env, d, "⏰ Запланировано: " + fmtAlmaty(d.publish_at) + ". До этого времени можно изменить или отменить.");
+      return json({ ok: true, scheduled: d.publish_at });
+    }
+    const r = await publishDraft(env, d, "admin");
+    return json(r, r.ok ? 200 : 400);
   }
 
   if (path === "/job/image" && req.method === "GET") {
@@ -310,11 +360,14 @@ async function jobApi(req, env, url) {
       await env.KV.put("image:" + d.id, bin);
     }
     await kvPut(env, "draft:" + d.id, d);
-    await kvPut(env, "day:" + d.day, d.id);
+    if (!d.manual) await kvPut(env, "day:" + d.day, d.id);
     if (d.status === "waiting_reviewer") {
       const w = (await kvGet(env, "drafts:waiting")) || [];
       if (!w.includes(d.id)) w.push(d.id);
       await kvPut(env, "drafts:waiting", w);
+    }
+    if (d.status === "pending" || d.status === "waiting_reviewer") {
+      await deliverToReviewers(env, d);
     }
     if (d.replaces) {
       const old = await kvGet(env, "draft:" + d.replaces);
@@ -347,6 +400,7 @@ export default {
     }
 
     if (url.pathname.startsWith("/job/")) return jobApi(req, env, url);
+    if (url.pathname.startsWith("/admin/")) return adminApi(req, env, url);
 
     // Заявки с сайта
     const origin = env.ALLOWED_ORIGIN || "*";
@@ -360,5 +414,341 @@ export default {
     if (!env.BOT_TOKEN || !chat) return new Response("not configured", { status: 503, headers: cors });
     const r = await tg(env, "sendMessage", { chat_id: chat, text: text + "\n\n🌐 " + (body.page || ""), disable_web_page_preview: true });
     return new Response(r.ok ? "sent" : "error", { status: r.ok ? 200 : 502, headers: cors });
+  },  async scheduled(event, env, ctx) {
+    ctx.waitUntil(runScheduled(env));
   },
 };
+/* ================= Управление постами: админка и команды бота ================= */
+
+async function safeEq(a, b) {
+  const enc = new TextEncoder();
+  const [ha, hb] = await Promise.all([
+    crypto.subtle.digest("SHA-256", enc.encode(String(a))),
+    crypto.subtle.digest("SHA-256", enc.encode(String(b))),
+  ]);
+  const x = new Uint8Array(ha), y = new Uint8Array(hb);
+  let diff = 0;
+  for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
+  return diff === 0;
+}
+
+async function adminOK(req, env) {
+  if (!env.ADMIN_KEY) return false;
+  const h = req.headers.get("Authorization") || "";
+  const m = h.match(/^Bearer\s+(.+)$/);
+  if (!m) return false;
+  return safeEq(m[1].trim(), env.ADMIN_KEY);
+}
+
+async function listDrafts(env) {
+  const out = [];
+  let cursor;
+  do {
+    const page = await env.KV.list({ prefix: "draft:", cursor });
+    for (const k of page.keys) {
+      const d = await kvGet(env, k.name);
+      if (d && d.id) out.push(d);
+    }
+    cursor = page.list_complete ? null : page.cursor;
+  } while (cursor);
+  out.sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
+  return out;
+}
+
+function draftView(d) {
+  return {
+    id: d.id, day: d.day, topic: d.topic || "", text: d.text || "", status: d.status,
+    media: d.media || "photo", image: d.image || "", created_at: d.created_at || "",
+    link: d.link || "", publish_at: d.publish_at || "", delivery: d.delivery || "",
+    manual: !!d.manual, replaces: d.replaces || null, edited_at: d.edited_at || "",
+    recipients: (d.messages || []).length, has_media: !!d.file_id,
+  };
+}
+
+async function fetchTelegramFile(env, file_id) {
+  const f = await tg(env, "getFile", { file_id });
+  if (!f.ok) return null;
+  const r = await fetch("https://api.telegram.org/file/bot" + env.BOT_TOKEN + "/" + f.result.file_path);
+  if (!r.ok) return null;
+  return { buf: await r.arrayBuffer(), path: f.result.file_path };
+}
+
+function fmtAlmaty(iso) {
+  try {
+    return new Date(iso).toLocaleString("ru-RU", { timeZone: "Asia/Almaty", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) + " (Алматы)";
+  } catch { return iso; }
+}
+
+async function refreshDraftMessages(env, d, suffix = "") {
+  const pending = d.status === "pending" || d.status === "scheduled";
+  const caption = (suffix ? d.text + "\n\n" + suffix : d.text).slice(0, 1024);
+  for (const m of d.messages || []) {
+    await tg(env, "editMessageCaption", {
+      chat_id: m.chat_id, message_id: m.message_id, caption,
+      reply_markup: pending ? buttons(d.id) : { inline_keyboard: [] },
+    });
+  }
+}
+
+async function applyEdit(env, d, newText, who) {
+  d.text = String(newText).trim().slice(0, 1024);
+  d.edited_at = new Date().toISOString();
+  d.edited_by = who || "";
+  await kvPut(env, "draft:" + d.id, d);
+  await refreshDraftMessages(env, d, d.status === "scheduled" && d.publish_at ? "⏰ Запланировано: " + fmtAlmaty(d.publish_at) : "");
+}
+
+async function publishDraft(env, d, who) {
+  if (d.status === "published") return { ok: false, error: "Уже опубликован: " + (d.link || "") };
+  if (d.status === "cancelled") return { ok: false, error: "Черновик отменён" };
+  if (d.status === "superseded") return { ok: false, error: "Вариант заменён новым" };
+  if (d.status === "publishing") return { ok: false, error: "Публикация уже идёт" };
+  if (!d.manual && (await kvGet(env, "published:" + d.day))) return { ok: false, error: "В этот день пост уже опубликован" };
+  if (!d.file_id) {
+    // файл ещё никому не отправлялся — загружаем сохранённый файл прямо в канал
+    const buf = await env.KV.get("image:" + d.id, "arrayBuffer");
+    if (!buf) return { ok: false, error: "У черновика нет файла" };
+    const fd = new FormData();
+    fd.append("chat_id", env.CHANNEL || "@Maryam_PsyEng");
+    fd.append("caption", d.text);
+    if (d.media === "video") { fd.append("video", new Blob([buf], { type: "video/mp4" }), "post.mp4"); fd.append("supports_streaming", "true"); }
+    else fd.append("photo", new Blob([buf], { type: "image/jpeg" }), "post.jpg");
+    const up = await tg(env, d.media === "video" ? "sendVideo" : "sendPhoto", fd, true);
+    if (!up.ok) return { ok: false, error: up.description || "ошибка Telegram" };
+    if (up.result.photo) d.file_id = up.result.photo[up.result.photo.length - 1].file_id;
+    if (up.result.video) d.file_id = up.result.video.file_id;
+    const mid0 = up.result.message_id;
+    d.status = "published"; d.channel_message_id = mid0; d.link = "https://t.me/Maryam_PsyEng/" + mid0;
+    d.published_at = new Date().toISOString(); d.published_by = who || "";
+    await kvPut(env, "draft:" + d.id, d);
+    if (!d.manual) await kvPut(env, "published:" + d.day, d.link);
+    const h0 = await publishedHistory(env);
+    h0.push({ date: d.day, at: d.published_at, source: d.source, topic: d.topic, message_id: mid0, link: d.link, text: d.text, draft_id: d.id, media: d.media || "photo", track: d.track || null });
+    await kvPut(env, "history:published", h0);
+    return { ok: true, link: d.link };
+  }
+  const prev = d.status;
+  d.status = "publishing";
+  await kvPut(env, "draft:" + d.id, d);
+  const channel = env.CHANNEL || "@Maryam_PsyEng";
+  const res = d.media === "video"
+    ? await tg(env, "sendVideo", { chat_id: channel, video: d.file_id, caption: d.text, supports_streaming: true })
+    : await tg(env, "sendPhoto", { chat_id: channel, photo: d.file_id, caption: d.text });
+  if (!res.ok) {
+    d.status = prev === "publishing" ? "pending" : prev;
+    await kvPut(env, "draft:" + d.id, d);
+    return { ok: false, error: res.description || "ошибка Telegram" };
+  }
+  const mid = res.result.message_id;
+  d.status = "published";
+  d.channel_message_id = mid;
+  d.link = "https://t.me/Maryam_PsyEng/" + mid;
+  d.published_at = new Date().toISOString();
+  d.published_by = who || "";
+  await kvPut(env, "draft:" + d.id, d);
+  if (!d.manual) await kvPut(env, "published:" + d.day, d.link);
+  const hist = await publishedHistory(env);
+  hist.push({ date: d.day, at: d.published_at, source: d.source, model: d.model || "", pool_id: d.pool_id || null,
+    topic: d.topic, message_id: mid, link: d.link, image: d.image || "", text: d.text, draft_id: d.id,
+    media: d.media || "photo", track: d.track || null });
+  await kvPut(env, "history:published", hist);
+  await editDraftCaption(env, d, "✅ Опубликовано: " + d.link);
+  return { ok: true, link: d.link };
+}
+
+async function cancelDraft(env, d, who) {
+  if (d.status === "published") return { ok: false, error: "Пост уже опубликован" };
+  if (d.status === "cancelled") return { ok: true };
+  if (d.status === "superseded") return { ok: false, error: "Вариант уже заменён новым" };
+  d.status = "cancelled";
+  d.cancelled_at = new Date().toISOString();
+  d.cancelled_by = who || "";
+  await kvPut(env, "draft:" + d.id, d);
+  await editDraftCaption(env, d, "❌ Отменено — в канал ничего не опубликовано.");
+  return { ok: true };
+}
+
+async function redoDraft(env, d) {
+  if (!["pending", "scheduled", "waiting_reviewer"].includes(d.status)) return { ok: false, error: "Переделать можно только ожидающий черновик" };
+  const prev = d.status;
+  d.status = "redo_requested";
+  await kvPut(env, "draft:" + d.id, d);
+  const r = await dispatchWorkflow(env, { mode: "redo", draft_id: d.id, format: d.media === "video" ? "video" : "photo" });
+  if (!r.ok) {
+    d.status = prev;
+    await kvPut(env, "draft:" + d.id, d);
+    return { ok: false, error: "Не удалось запустить подготовку (" + (r.error || r.status) + ")" };
+  }
+  await editDraftCaption(env, d, "🔄 Готовлю новый вариант — он придёт через 1–3 минуты.");
+  return { ok: true };
+}
+
+async function createRequest(env, spec) {
+  const id = "r" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  await kvPut(env, "req:" + id, { id, created_at: new Date().toISOString(), ...spec });
+  const r = await dispatchWorkflow(env, { mode: "create", request_id: id, format: spec.format === "video" ? "video" : "photo" });
+  if (!r.ok) return { ok: false, error: "Не удалось запустить подготовку (" + (r.error || r.status) + ")" };
+  return { ok: true, request_id: id };
+}
+
+async function adminApi(req, env, url) {
+  const cors = {
+    "Access-Control-Allow-Origin": env.ALLOWED_ORIGIN || "*",
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization",
+  };
+  if (req.method === "OPTIONS") return new Response(null, { headers: cors });
+  if (!(await adminOK(req, env))) return json({ ok: false, error: "Неверный мастер-ключ" }, 401, cors);
+  const path = url.pathname;
+  const body = req.method === "POST" ? await req.json().catch(() => ({})) : {};
+
+  if (path === "/admin/drafts") {
+    const drafts = await listDrafts(env);
+    const known = {};
+    for (const u of reviewers(env)) known[u] = !!(await env.KV.get("user:" + u));
+    return json({ ok: true, drafts: drafts.map(draftView), reviewers: await reviewerChats(env), known }, 200, cors);
+  }
+  if (path === "/admin/media") {
+    const d = await kvGet(env, "draft:" + url.searchParams.get("id"));
+    if (!d) return new Response("not found", { status: 404, headers: cors });
+    let buf = null;
+    const type = d.media === "video" ? "video/mp4" : "image/jpeg";
+    if (d.file_id) { const f = await fetchTelegramFile(env, d.file_id); if (f) buf = f.buf; }
+    if (!buf) buf = await env.KV.get("image:" + d.id, "arrayBuffer");
+    if (!buf) return new Response("no media", { status: 404, headers: cors });
+    return new Response(buf, { headers: { ...cors, "Content-Type": type, "Cache-Control": "private, max-age=60" } });
+  }
+  const d = body.id ? await kvGet(env, "draft:" + body.id) : null;
+  if (path === "/admin/edit") {
+    if (!d) return json({ ok: false, error: "Черновик не найден" }, 404, cors);
+    if (!["pending", "scheduled", "waiting_reviewer"].includes(d.status)) return json({ ok: false, error: "Править можно только ожидающий черновик" }, 400, cors);
+    const t = String(body.text || "").trim();
+    if (t.length < 10) return json({ ok: false, error: "Слишком короткий текст" }, 400, cors);
+    if (t.length > 1024) return json({ ok: false, error: "Текст длиннее 1024 символов (ограничение подписи Telegram)" }, 400, cors);
+    await applyEdit(env, d, t, "admin");
+    return json({ ok: true, draft: draftView(d) }, 200, cors);
+  }
+  if (path === "/admin/publish") {
+    if (!d) return json({ ok: false, error: "Черновик не найден" }, 404, cors);
+    const r = await publishDraft(env, d, "admin");
+    return json(r, r.ok ? 200 : 400, cors);
+  }
+  if (path === "/admin/cancel") {
+    if (!d) return json({ ok: false, error: "Черновик не найден" }, 404, cors);
+    const r = await cancelDraft(env, d, "admin");
+    return json(r, r.ok ? 200 : 400, cors);
+  }
+  if (path === "/admin/redo") {
+    if (!d) return json({ ok: false, error: "Черновик не найден" }, 404, cors);
+    const r = await redoDraft(env, d);
+    return json(r, r.ok ? 200 : 400, cors);
+  }
+  if (path === "/admin/create") {
+    const delivery = ["review", "now", "schedule"].includes(body.delivery) ? body.delivery : "review";
+    const text = String(body.text || "").trim();
+    const topic = String(body.topic || "").trim().slice(0, 200);
+    if (!text && !topic) return json({ ok: false, error: "Укажите тему или текст" }, 400, cors);
+    if (text.length > 1024) return json({ ok: false, error: "Текст длиннее 1024 символов" }, 400, cors);
+    if (delivery === "schedule" && (!body.publish_at || isNaN(Date.parse(body.publish_at)))) return json({ ok: false, error: "Укажите дату и время" }, 400, cors);
+    if (body.image_b64 && body.image_b64.length > 12e6) return json({ ok: false, error: "Картинка слишком большая" }, 400, cors);
+    const spec = { topic, text, delivery, publish_at: body.publish_at || "", format: body.format === "video" ? "video" : "photo",
+      image_b64: body.image_b64 || "", by: "admin" };
+    const r = await createRequest(env, spec);
+    return json(r, r.ok ? 200 : 400, cors);
+  }
+  return json({ ok: false, error: "unknown" }, 404, cors);
+}
+
+/* ---------- команды бота ---------- */
+const HELP = "📝 Управление постами\n\n" +
+  "/drafts — черновики, которые ждут решения\n" +
+  "/new <тема> — бот сам напишет пост на эту тему и пришлёт черновик\n" +
+  "/new <текст поста> — черновик с вашим текстом (если текст длиннее 200 символов или в несколько строк)\n" +
+  "Пришлите фото с подписью — черновик с вашим фото и текстом\n" +
+  "✏️ Править — кнопка под черновиком: бот попросит новый текст\n" +
+  "/cancel — отменить правку\n\n" +
+  "В канал ничего не уходит без «✅ Опубликовать» (кроме поста, который вы сами запланировали в админке).";
+
+
+async function deliverToReviewers(env, d) {
+  if (!["pending", "scheduled", "waiting_reviewer"].includes(d.status)) return;
+  let sent = false;
+  for (const rv of await reviewerChats(env)) {
+    if ((d.messages || []).some((m) => String(m.chat_id) === String(rv.chat_id))) continue;
+    const ok = d.file_id ? await sendDraftTo(env, d, rv.chat_id) : await sendStoredDraft(env, d, rv.chat_id);
+    sent = sent || ok;
+  }
+  if (sent) await kvPut(env, "draft:" + d.id, d);
+}
+
+async function handleCommand(env, msg) {
+  const chat = msg.chat;
+  const text = String(msg.text || msg.caption || "").trim();
+  const reply = (t) => tg(env, "sendMessage", { chat_id: chat.id, text: t, disable_web_page_preview: true });
+  if (!isReviewer(env, msg.from)) {
+    if (/^\/(help|drafts|new)/.test(text)) { await reply("Эта команда доступна только Марьям и администратору."); return true; }
+    return false;
+  }
+
+  const state = await kvGet(env, "edit:" + chat.id);
+  if (state && /^\/cancel/.test(text)) { await env.KV.delete("edit:" + chat.id); await reply("Правка отменена."); return true; }
+  if (state && !text.startsWith("/")) {
+    await env.KV.delete("edit:" + chat.id);
+    const d = await kvGet(env, "draft:" + state.draft_id);
+    if (!d) { await reply("Черновик не найден."); return true; }
+    if (!["pending", "scheduled", "waiting_reviewer"].includes(d.status)) { await reply("Этот черновик уже нельзя править."); return true; }
+    if (text.length < 10 || text.length > 1024) { await reply("Текст должен быть от 10 до 1024 символов. Нажмите «✏️ Править» ещё раз."); return true; }
+    await applyEdit(env, d, text, msg.from.username || String(msg.from.id));
+    await reply("✏️ Текст обновлён, картинка прежняя. Черновик обновлён у всех проверяющих.");
+    return true;
+  }
+
+  if (/^\/help/.test(text)) { await reply(HELP); return true; }
+
+  if (/^\/drafts/.test(text)) {
+    const list = (await listDrafts(env)).filter((d) => ["pending", "scheduled", "waiting_reviewer", "redo_requested"].includes(d.status));
+    if (!list.length) { await reply("Сейчас нет черновиков, ожидающих решения."); return true; }
+    const names = { pending: "ждёт решения", scheduled: "запланирован", waiting_reviewer: "ждёт проверяющего", redo_requested: "готовится новый вариант" };
+    const lines = list.map((d) => "• " + d.day + " · " + (d.topic || "без темы") + " · " + (names[d.status] || d.status) + (d.media === "video" ? " · видео" : "") + "\n  " + d.text.slice(0, 90).replace(/\n/g, " ") + "…");
+    await reply("📝 Черновики:\n\n" + lines.join("\n"));
+    for (const d of list.slice(0, 10)) {
+      if ((d.messages || []).some((m) => String(m.chat_id) === String(chat.id))) continue;
+      if (d.status === "pending" || d.status === "scheduled") {
+        if (d.file_id) await sendDraftTo(env, d, chat.id); else await sendStoredDraft(env, d, chat.id);
+        await kvPut(env, "draft:" + d.id, d);
+      }
+    }
+    return true;
+  }
+
+  if (/^\/new(\s|$|@)/.test(text)) {
+    const arg = text.replace(/^\/new(@\w+)?/, "").trim();
+    if (!arg && !msg.photo) { await reply("Напишите тему: /new благодарность\nили пришлите свой текст: /new <текст поста>\nили фото с подписью."); return true; }
+    const manual = !!msg.photo || arg.length > 200 || arg.includes("\n");
+    if (manual && !arg) { await reply("Добавьте подпись к фото — это будет текст поста."); return true; }
+    if (arg.length > 1024) { await reply("Текст длиннее 1024 символов — сократите, пожалуйста."); return true; }
+    const spec = { topic: manual ? "" : arg, text: manual ? arg : "", delivery: "review", format: "photo", by: msg.from.username || String(msg.from.id), reply_chat: String(chat.id) };
+    if (msg.photo) spec.tg_photo = msg.photo[msg.photo.length - 1].file_id;
+    const r = await createRequest(env, spec);
+    await reply(r.ok ? "⏳ Готовлю черновик — пришлю через 1–3 минуты." : "Не получилось: " + r.error);
+    return true;
+  }
+
+  if (msg.photo && msg.caption && !msg.caption.startsWith("/")) {
+    const spec = { topic: "", text: String(msg.caption).trim().slice(0, 1024), delivery: "review", format: "photo", by: msg.from.username || String(msg.from.id),
+      reply_chat: String(chat.id), tg_photo: msg.photo[msg.photo.length - 1].file_id };
+    const r = await createRequest(env, spec);
+    await reply(r.ok ? "⏳ Готовлю черновик с вашим фото — пришлю через 1–3 минуты." : "Не получилось: " + r.error);
+    return true;
+  }
+  return false;
+}
+
+async function runScheduled(env) {
+  const now = Date.now();
+  for (const d of await listDrafts(env)) {
+    if (d.status === "scheduled" && d.publish_at && Date.parse(d.publish_at) <= now) {
+      await publishDraft(env, d, "schedule");
+    }
+  }
+}

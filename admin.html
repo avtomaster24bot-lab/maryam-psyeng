@@ -12,7 +12,7 @@
 <main id="adm" style="display:none"><div class="wrap" style="padding-bottom:60px">
 <div id="recBanner" class="note" style="display:none;margin:18px 0 0;background:#fde9c9">🛟 <b>Вы вошли по резервному коду.</b> Задайте новый мастер-ключ (вкладка «🚀 Публикация и настройки» → «Сменить мастер-ключ»), опубликуйте изменения и сохраните новый ключ в надёжном месте. <button type="button" class="btn btn-ghost btn-sm" id="recGo" style="margin-left:8px">Задать мастер-ключ →</button></div>
 <div class="tabs" id="tabs">
-<button data-p="keys" class="on">🔑 Ключи доступа</button><button data-p="ethers">🎬 База эфиров</button><button data-p="plan">🗓 Контент-план</button><button data-p="gen">✍️ Генератор постов</button><button data-p="stories">📱 Stories 9:16</button><button data-p="video">🎞 Заставка и финал</button><button data-p="pub">🚀 Публикация и настройки</button></div>
+<button data-p="keys" class="on">🔑 Ключи доступа</button><button data-p="ethers">🎬 База эфиров</button><button data-p="posts">📝 Посты</button><button data-p="plan">🗓 Контент-план</button><button data-p="gen">✍️ Генератор постов</button><button data-p="stories">📱 Stories 9:16</button><button data-p="video">🎞 Заставка и финал</button><button data-p="pub">🚀 Публикация и настройки</button></div>
 <div id="dirty" class="note" style="display:none;margin-bottom:16px">⚠️ Есть неопубликованные изменения. Откройте вкладку <b>«Публикация»</b> и нажмите «Опубликовать» (или скачайте access.json).</div>
 
 <div class="pane on" id="p-keys"><div class="grid g2">
@@ -50,7 +50,24 @@
 <div class="card" style="margin-top:22px"><div class="row" style="align-items:center"><h3 style="margin:0">🗂 Загруженные видео в хранилище (R2)</h3><button type="button" class="btn btn-ghost btn-sm" id="vlRefresh" style="flex:0;white-space:nowrap">Обновить список</button></div>
 <div id="vlMsg" style="margin:10px 0"></div><div style="overflow:auto"><table id="vlTable"></table></div></div></div>
 
-<div class="pane" id="p-plan"><div class="card"><h3>Контент-план на 4 недели (@Maryam_PsyEng)</h3><p style="color:var(--muted)">Построен на реальных темах канала и воронке сайта: канал → база эфиров → консультация. Нажмите «Пост», чтобы получить готовый текст.</p><div style="overflow:auto"><table id="planTable"></table></div></div></div>
+<div class="pane" id="p-posts">
+    <div class="card"><h3>➕ Новый пост</h3>
+    <div class="grid g2"><div><label>Как сделать</label><select id="poMode"><option value="topic">По теме — бот напишет текст и сделает картинку</option><option value="text">Свой текст</option></select></div>
+    <div><label>Тема (для своего текста — необязательно)</label><input id="poTopic" placeholder="Например: благодарность"></div></div>
+    <div id="poTextWrap" style="display:none"><label>Текст поста (до 1024 символов; подпись «Марьям Микаелян» добавится сама)</label><textarea id="poText" rows="8" maxlength="1024"></textarea></div>
+    <div class="grid g2"><div><label>Своя картинка (необязательно)</label><input type="file" id="poImage" accept="image/*"></div>
+    <div><label>Формат</label><select id="poFormat"><option value="photo">Фото</option><option value="video">Видео с музыкой</option></select></div></div>
+    <label style="margin-top:10px">Что сделать с постом</label>
+    <div><label style="font-weight:400"><input type="radio" name="poDelivery" value="review" checked> Отправить Марьям на одобрение</label></div>
+    <div><label style="font-weight:400"><input type="radio" name="poDelivery" value="now"> Опубликовать сразу в канал</label></div>
+    <div><label style="font-weight:400"><input type="radio" name="poDelivery" value="schedule"> Запланировать на дату и время</label> <input type="datetime-local" id="poWhen" style="display:none;max-width:260px"></div>
+    <p style="font-size:13px;color:var(--muted)">Запланированный пост выходит в канал автоматически в указанное время (Алматы). До этого его можно изменить или отменить.</p>
+    <button class="btn" id="poCreate">Создать</button></div>
+    <div class="card" style="margin-top:22px"><div class="row"><h3 style="margin:0">Черновики</h3><button class="btn btn-ghost btn-sm" id="poRefresh">↻ Обновить</button></div>
+    <p id="poReviewers" style="font-size:13px;color:var(--muted)"></p>
+    <div id="poFilters" class="tabs" style="margin:8px 0"><button data-f="open" class="on">Ожидают</button><button data-f="published">Опубликованные</button><button data-f="cancelled">Отменённые</button><button data-f="superseded">Заменённые</button><button data-f="all">Все</button></div>
+    <div id="poMsg" style="margin:8px 0;font-size:14px"></div><div id="poList"></div></div></div>
+    <div class="pane" id="p-plan"><div class="card"><h3>Контент-план на 4 недели (@Maryam_PsyEng)</h3><p style="color:var(--muted)">Построен на реальных темах канала и воронке сайта: канал → база эфиров → консультация. Нажмите «Пост», чтобы получить готовый текст.</p><div style="overflow:auto"><table id="planTable"></table></div></div></div>
 
 <div class="pane" id="p-gen"><div class="grid g2">
 <div class="card"><h3>Генератор постов</h3>
@@ -108,4 +125,5 @@
 </div></div>
 </div></main>
 <script src="assets/js/config.js?v=1797595800"></script><script src="assets/js/common.js?v=1797595800"></script><script src="assets/js/vault.js?v=1797595800"></script><script src="assets/js/content.js?v=1797595800"></script><script src="assets/js/stories.js?v=1797595800"></script><script src="assets/js/admin.js?v=1797595800"></script>
+<script src="assets/js/admin-posts.js"></script>
 </body></html>

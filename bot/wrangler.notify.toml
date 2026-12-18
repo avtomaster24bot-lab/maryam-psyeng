@@ -9,7 +9,7 @@ workers_dev = true
 
 [vars]
 ALLOWED_ORIGIN = "https://avtomaster24bot-lab.github.io"
-REVIEWERS = "Maryam_psy_eng"
+REVIEWERS = "Maryam_psy_eng,GrifRift555"
 MARYAM_USERNAME = "Maryam_psy_eng"
 CHANNEL = "@Maryam_PsyEng"
 GH_REPO = "avtomaster24bot-lab/maryam-psyeng"
@@ -17,3 +17,7 @@ GH_REPO = "avtomaster24bot-lab/maryam-psyeng"
 [[kv_namespaces]]
 binding = "KV"
 id = "d7e09355fa2f40e6ab9b0bb2fa85e846"
+
+# Публикация запланированных постов (каждые 5 минут)
+[triggers]
+crons = ["*/5 * * * *"]

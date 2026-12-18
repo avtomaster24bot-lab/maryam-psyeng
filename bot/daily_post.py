@@ -68,11 +68,37 @@ def today_local():
     return datetime.now(ZoneInfo("Asia/Almaty")).date().isoformat()
 
 
+TOPIC_STOP = {"и", "с", "в", "на", "о", "к", "как", "себя", "для", "что", "их", "перед", "над", "по"}
+
+
+def topic_words(t):
+    return {w[:5] for w in re.findall(r"[а-яёa-z]+", norm(t)) if w not in TOPIC_STOP and len(w) > 2}
+
+
+def topic_taken(t, used):
+    """Тема занята, если совпадает с недавней или пересекается с ней по ключевым словам
+    (например «Внутренняя опора» и «Заземление и опора»)."""
+    nt, wt = norm(t), topic_words(t)
+    for u in used:
+        nu = norm(u)
+        if not nu:
+            continue
+        if nt == nu or similar(nt, nu) > 0.75 or (wt & topic_words(u)):
+            return True
+    return False
+
+
+def recent_topics(history, days=14):
+    from datetime import date, timedelta
+    cutoff = (datetime.now(ZoneInfo("Asia/Almaty")).date() - timedelta(days=days)).isoformat()
+    return [h.get("topic", "") for h in history if h.get("topic") and str(h.get("date") or "9999") >= cutoff]
+
+
 def choose_theme(history):
     used = [h.get("topic", "") for h in history]
-    recent = set(used[-len(THEMES) + 5:]) if used else set()
+    recent = recent_topics(history) + used[-3:]
     for t in THEMES:
-        if t not in recent:
+        if not topic_taken(t, recent):
             # чередуем: приглашения не чаще, чем раз в несколько дней
             if t in INVITE_THEMES and any(u in INVITE_THEMES for u in used[-3:]):
                 continue
@@ -332,6 +358,19 @@ def merged_history(repo_hist, kv_hist):
     return out
 
 
+def with_drafts(history, state):
+    """Добавляет темы всех черновиков за ~14 дней (ожидающие, заменённые, отменённые...),
+    чтобы генератор не повторял недавние темы, даже если пост не был опубликован."""
+    out = list(history)
+    seen = {(h.get("draft_id")) for h in out if h.get("draft_id")}
+    texts = {norm(h.get("text", "")) for h in out}
+    for d in (state or {}).get("recent_drafts") or []:
+        if d.get("draft_id") in seen or norm(d.get("text", "")) in texts:
+            continue
+        out.append(d)
+    return out
+
+
 def generate(history, avoid_texts=()):
     theme = choose_theme(history)
     source, model, pool_id, topic, text = "gemini", "", None, theme, ""
@@ -343,6 +382,8 @@ def generate(history, avoid_texts=()):
             text = shorten(text)
             print("Текст Gemini был длинным — сокращён до", len(text), "символов.")
         bad = problems(text, hist_plus)
+        if topic_taken(topic, recent_topics(hist_plus)):
+            bad = bad + ["тема уже была за последние 14 дней: " + str(topic)]
         if bad:
             print("Текст Gemini не прошёл проверку:", ", ".join(bad), "— беру пост из запаса.")
             raise ValueError("проверка")
@@ -356,12 +397,122 @@ def generate(history, avoid_texts=()):
     return {"source": source, "model": model, "pool_id": pool_id, "topic": topic, "text": text}
 
 
+
+def fit_caption(text):
+    """Ручной текст: добавляет подпись, если её нет, и укладывает в 1024 символа."""
+    text = text.replace("\r", "").strip()
+    if "Марьям Микаелян" not in text:
+        text += "\n\n" + SIGNATURE
+    if len(text) > 1024:
+        sig = SIGNATURE if text.endswith(SIGNATURE) else ""
+        body = text[: len(text) - len(sig)].rstrip() if sig else text
+        body = body[: 1024 - len(sig) - 2].rsplit(" ", 1)[0].rstrip(" ,.;") + "…"
+        text = body + (("\n\n" + sig) if sig else "")
+    return text
+
+
+def custom_image(b64, out_path):
+    """Своя картинка: приводим к 4:5 (1080×1350), без наложения подписи."""
+    import base64, io
+    from PIL import Image, ImageOps
+    img = Image.open(io.BytesIO(base64.b64decode(b64)))
+    img = ImageOps.exif_transpose(img).convert("RGB")
+    img = ImageOps.fit(img, (1080, 1350), method=Image.LANCZOS)
+    Path(out_path).parent.mkdir(parents=True, exist_ok=True)
+    img.save(out_path, "JPEG", quality=90, optimize=True)
+    return "custom", ""
+
+
+def create_post(req_id):
+    """Новый пост из админки или команды бота: тема (AI), свой текст и/или своя картинка."""
+    import base64, secrets
+    if not os.getenv("JOB_SECRET"):
+        print("JOB_SECRET не задан."); return 1
+    rq = job("/job/request", params={"id": req_id}).get("request") or {}
+    day = today_local()
+    state = job("/job/state", params={"day": day})
+    history = with_drafts(merged_history(load(HISTORY, []), state.get("history")), state)
+    fmt = rq.get("format") if rq.get("format") in ("photo", "video") else "photo"
+    delivery = rq.get("delivery") or "review"
+
+    if rq.get("text"):
+        text = fit_caption(rq["text"])
+        topic = rq.get("topic") or "свой текст"
+        g = {"source": "manual", "model": "", "pool_id": None}
+    else:
+        topic = rq.get("topic") or choose_theme(history)
+        g = None
+        try:
+            model, t2, text = gemini(topic, history)
+            text = clean(text)
+            if len(text) > MAX_LEN:
+                text = shorten(text)
+            if problems(text, history) or (not rq.get("topic") and topic_taken(t2, recent_topics(history))):
+                raise ValueError("проверка")
+            g = {"source": "gemini", "model": model, "pool_id": None}
+            topic = t2 or topic
+        except Exception as e:
+            print("Gemini недоступен или текст не подошёл:", e, "— беру пост из запаса.")
+            item = from_pool(history)
+            g = {"source": "pool", "model": "", "pool_id": item["id"]}
+            topic, text = item["topic"], item["text"].strip()
+        text = fit_caption(text)
+    print(f"Новый пост ({g['source']}); тема: {topic}; символов: {len(text)}; куда: {delivery}")
+    print("-----"); print(text); print("-----")
+
+    out_dir = Path(os.getenv("DAILY_OUT_DIR", "/tmp/maryam-daily"))
+    draft_id = day.replace("-", "") + "-" + secrets.token_hex(3)
+    photo = out_dir / f"{draft_id}.jpg"
+    if rq.get("image_b64"):
+        img_kind, img_model = custom_image(rq["image_b64"], photo)
+    else:
+        img_kind, img_model = daily_image.make_image(topic, text, photo, force_card=FORCE_CARD, day=draft_id)
+    print("Картинка:", img_kind)
+    media_path, track = photo, None
+    if fmt == "video":
+        track = daily_video.pick_track(history).name
+        media_path = out_dir / f"{draft_id}.mp4"
+        daily_video.make_video(photo, daily_video.MUSIC / track, media_path)
+    if DRY:
+        print("[dry-run] Ничего не отправлено."); return 0
+
+    token = os.getenv("TELEGRAM_BOT_TOKEN", "")
+    if not token:
+        print("TELEGRAM_BOT_TOKEN не задан."); return 1
+    job("/job/draft", {"id": draft_id, "day": day, "text": text, "topic": topic, "source": g["source"],
+                       "model": g["model"], "pool_id": g["pool_id"], "image": img_kind, "replaces": None,
+                       "media": fmt, "track": track, "manual": True, "delivery": delivery})
+    messages, file_id = [], None
+    if delivery == "review":
+        for rv in state.get("reviewers") or []:
+            res = send_draft(token, rv["chat_id"], media_path, text, draft_id, media=fmt)
+            if res.get("ok"):
+                m = res["result"]
+                messages.append({"chat_id": str(rv["chat_id"]), "message_id": m["message_id"]})
+                file_id = file_id or (m["photo"][-1]["file_id"] if m.get("photo") else (m.get("video") or {}).get("file_id"))
+                print(f"📨 черновик {draft_id} отправлен @{rv.get('username') or rv['chat_id']}")
+            else:
+                print("Не удалось отправить черновик:", res.get("description"))
+    body = {"id": draft_id, "file_id": file_id, "messages": messages,
+            "status": "pending" if messages else "waiting_reviewer"}
+    if not file_id:
+        body["image_b64"] = base64.b64encode(media_path.read_bytes()).decode()
+        body["media"] = fmt
+    job("/job/sent", body)
+    if delivery in ("now", "schedule"):
+        res = job("/job/publish", {"id": draft_id, "delivery": delivery, "publish_at": rq.get("publish_at") or ""})
+        print("Публикация:", res)
+    print("Готово.")
+    return 0
+
 def main():
     """Готовит черновик поста с картинкой и отправляет его проверяющему в личный чат с ботом.
     В канал ничего не публикует: публикация — только по кнопке «✅ Опубликовать»."""
     import base64, secrets
     mode = arg_value("--mode", os.getenv("DRAFT_MODE", "daily")) or "daily"
     redo_id = arg_value("--draft-id", os.getenv("REDO_DRAFT_ID", ""))
+    if mode == "create":
+        return create_post(arg_value("--request-id", os.getenv("REQUEST_ID", "")))
     day = today_local()
     repo_hist = load(HISTORY, [])
 
@@ -370,7 +521,7 @@ def main():
         if not os.getenv("JOB_SECRET"):
             print("JOB_SECRET не задан — черновик некуда сохранить."); return 1
         state = job("/job/state", params={"day": day, "draft_id": redo_id})
-    history = merged_history(repo_hist, (state or {}).get("history"))
+    history = with_drafts(merged_history(repo_hist, (state or {}).get("history")), state)
 
     replaces, avoid = None, []
     fmt = arg_value("--format", os.getenv("DRAFT_FORMAT", "auto")) or "auto"
