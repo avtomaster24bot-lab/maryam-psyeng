@@ -49,6 +49,80 @@ INVITE_THEMES = {"приглашение на консультацию-знак�
 BANNED = ["степанов", "колесо успеха", "koleso", "вылеч", "излеч", "гарантир", "исцел", "100%"]
 
 
+
+# ---------------------------------------------------------------- стиль Марьям (правила от 18.12.2026)
+FAMILIAR = re.compile(
+    r"(?:^|(?<=[\s,.!?…🌿✨🤍💫🌸🕊💛🙏]))(?:мои\s+(?:любимые|дорогие|хорошие|родные|милые)|(?:любимые|дорогие|хорошие|родные|милые)(?:\s+мои)?)"
+    r"\s*[,!.…]*\s*", re.I)
+GREET_TIME = re.compile(r"((?:доброе утро|добрый вечер|добрый день|доброй ночи|здравствуйте))\s*,\s*(?:мои\s+)?(?:любимые|дорогие|хорошие|родные|милые)(?:\s+мои)?\s*[,!.…]*", re.I)
+SIG_LINE = re.compile(r"^\s*(?:[—–-]\s*)?(?:Марьям Микаелян|@Maryam_PsyEng|Психолог\s*·\s*Энергопрактик\s*·\s*Ясновидящая)\s*$", re.I)
+
+
+def strip_html(t):
+    return re.sub(r"</?(?:b|i|u|s|code|blockquote)>", "", t or "")
+
+
+def visible_len(t):
+    return len(strip_html(t).replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">"))
+
+
+def remove_familiar(text):
+    """Убирает фамильярные обращения и делает первую букву предложения заглавной."""
+    def fix_line(ln):
+        ln = GREET_TIME.sub(lambda m: m.group(1) + "!", ln)
+        new = FAMILIAR.sub("", ln)
+        if new != ln:
+            lead = re.match(r"^[^\w«\"(]*", new).group(0)
+            rest = new[len(lead):]
+            if rest:
+                rest = rest[0].upper() + rest[1:]
+            new = lead + rest
+        return new
+    return "\n".join(fix_line(ln) for ln in text.split("\n"))
+
+
+def drop_signature(text):
+    # подпись, попавшая в середину текста, тоже убирается
+    text = re.sub(r"\n*\s*Марьям Микаелян\s*\n\s*Психолог\s*·\s*Энергопрактик\s*·\s*Ясновидящая\s*", "\n\n", text)
+    lines = text.rstrip().split("\n")
+    while lines and (not lines[-1].strip() or SIG_LINE.match(lines[-1])):
+        lines.pop()
+    return "\n".join(lines).rstrip()
+
+
+def title_from(topic, text):
+    t = (topic or "").strip()
+    if not t or t == "свой текст":
+        first = strip_html(text).strip().split("\n")[0]
+        t = " ".join(first.split()[:5]).rstrip(".,:;!?…") or "Мысль дня"
+    return t[0].upper() + t[1:]
+
+
+def apply_style(text, topic="", add_title=True):
+    """Заголовок <b>…</b> первой строкой, без фамильярных обращений, без подписи внизу."""
+    text = (text or "").replace("\r", "").replace("**", "").replace("__", "").strip()
+    text = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") if "<b>" not in text and "</b>" not in text else text
+    text = drop_signature(text)
+    lines = text.split("\n")
+    title = None
+    m = re.match(r"^\s*<b>(.+?)</b>\s*$", lines[0]) if lines else None
+    if m:
+        title = m.group(1).strip()
+        lines = lines[1:]
+    body = "\n".join(lines).strip()
+    body = remove_familiar(body)
+    body = re.sub(r"\n{3,}", "\n\n", body).strip()
+    if title:
+        title = strip_html(remove_familiar(title)).strip() or title
+    if not title and add_title:
+        title = title_from(topic, body)
+    return (("<b>" + title + "</b>\n\n") if title else "") + body
+
+
+def caption_len_ok(text):
+    return visible_len(text) <= 1024
+
+
 def load(p, default):
     try:
         return json.loads(p.read_text("utf-8"))
@@ -118,15 +192,17 @@ def gemini(theme, history):
 Тема сегодняшнего поста: {theme}.
 
 Требования:
-- Только русский язык, тёплый, бережный, живой голос, обращение «дорогие мои», «любимые» или похожее.
+- Только русский язык, тёплый, но собранный и ясный тон — «мягко и уверенно».
+- Первая строка — короткий заголовок поста (2–6 слов), обёрнутый в теги <b> и </b>, например: <b>Практика: тишина внутри</b>. Дальше с новой строки основной текст.
+- НИКОГДА не используй обращения «мои любимые», «любимые мои», «дорогие мои», «мои хорошие», «мои дорогие» и похожие фамильярные обращения. Можно обращаться на «вы» без такого приветствия.
+- Без форматирования markdown (никаких **): допустим только тег <b> в заголовке.
 - Длина строго от 650 до 950 символов, не длиннее! Считай символы.
 - Лёгкие эмодзи (немного, по делу), можно короткий список или шаги практики.
 - Полностью оригинальный текст: своя мысль, своя практика или вопрос к читателям.
 - Никаких медицинских обещаний, диагнозов, гарантий результата, запугивания.
 - Не упоминай других авторов и чужие проекты.
 - {invite}
-- В конце подпись ровно в две строки:
-{SIGNATURE}
+- НЕ ставь подпись в конце (ни «Марьям Микаелян», ни @Maryam_PsyEng): подпись есть только на картинке.
 
 Уже опубликованные недавно посты (не повторяй их темы, мысли и формулировки):
 {prev}
@@ -153,12 +229,8 @@ def gemini(theme, history):
     raise RuntimeError(last or "Gemini недоступен")
 
 
-def clean(text):
-    text = text.replace("**", "").replace("__", "").strip()
-    text = re.sub(r"\n{3,}", "\n\n", text)
-    if "Психолог · Энергопрактик · Ясновидящая" not in text:
-        text += "\n\n" + SIGNATURE
-    return text
+def clean(text, topic=""):
+    return apply_style(text, topic)
 
 
 def shorten_to(text, limit):
@@ -173,29 +245,33 @@ def shorten_to(text, limit):
 
 def shorten(text):
     """Убирает абзацы перед подписью, пока текст не уложится в MAX_LEN (подпись сохраняется)."""
-    sig = SIGNATURE
-    body = text[: text.rfind(sig)].rstrip() if sig in text else text
-    paras = body.split("\n\n")
-    while len(paras) > 2 and len("\n\n".join(paras) + "\n\n" + sig) > MAX_LEN:
+    paras = text.split("\n\n")
+    while len(paras) > 2 and visible_len("\n\n".join(paras)) > MAX_LEN:
         paras.pop(-2) if len(paras) > 3 else paras.pop()
-    return "\n\n".join(paras).rstrip() + "\n\n" + sig
+    return "\n\n".join(paras).rstrip()
 
 
 def problems(text, history):
     p = []
-    if not (MIN_LEN <= len(text) <= MAX_LEN):
-        p.append(f"длина {len(text)}")
+    if not (MIN_LEN - 150 <= visible_len(text) <= MAX_LEN):
+        p.append(f"длина {visible_len(text)}")
     low = text.lower()
     if any(b in low for b in BANNED):
         p.append("запрещённые слова")
-    if len(text) > 1024:
+    if not caption_len_ok(text):
         p.append("длиннее подписи Telegram")
+    if FAMILIAR.search(strip_html(text)):
+        p.append("фамильярное обращение")
+    if not text.startswith("<b>"):
+        p.append("нет заголовка")
+    if "Марьям Микаелян" in text:
+        p.append("подпись в тексте поста")
     if len(re.findall(r"[а-яё]", low)) < 300:
         p.append("мало русского текста")
     if "мариам" in low or "микаэлян" in low:
         p.append("неверное написание имени")
     for h in history:
-        if similar(text, h.get("text", "")) > 0.6:
+        if similar(strip_html(text), strip_html(h.get("text", ""))) > 0.6:
             p.append("похож на прошлый пост")
             break
     return p
@@ -330,9 +406,15 @@ def send_draft(token, chat, photo_path, caption, draft_id, media="photo"):
         {"text": "✅ Опубликовать", "callback_data": "pub:" + draft_id},
         {"text": "🔄 Переделать", "callback_data": "redo:" + draft_id},
         {"text": "❌ Отменить", "callback_data": "cancel:" + draft_id},
+    ], [
+        {"text": "✏️ Править", "callback_data": "edit:" + draft_id},
+        {"text": "🖼 Картинка", "callback_data": "img:" + draft_id},
     ]]}, ensure_ascii=False)
     parts = []
-    for k, v in (("chat_id", str(chat)), ("caption", caption), ("reply_markup", markup)):
+    fields = [("chat_id", str(chat)), ("caption", caption), ("reply_markup", markup)]
+    if "<b>" in caption or "</b>" in caption or "<i>" in caption:
+        fields.append(("parse_mode", "HTML"))
+    for k, v in fields:
         parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
     data = Path(photo_path).read_bytes()
     parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{field}"; filename="{fname}"\r\nContent-Type: {ctype}\r\n\r\n'.encode() + data + b"\r\n")
@@ -377,7 +459,7 @@ def generate(history, avoid_texts=()):
     hist_plus = history + [{"topic": "", "text": t} for t in avoid_texts]
     try:
         model, topic, text = gemini(theme, hist_plus)
-        text = clean(text)
+        text = clean(text, topic)
         if len(text) > MAX_LEN:
             text = shorten(text)
             print("Текст Gemini был длинным — сокращён до", len(text), "символов.")
@@ -401,13 +483,8 @@ def generate(history, avoid_texts=()):
 def fit_caption(text):
     """Ручной текст: добавляет подпись, если её нет, и укладывает в 1024 символа."""
     text = text.replace("\r", "").strip()
-    if "Марьям Микаелян" not in text:
-        text += "\n\n" + SIGNATURE
-    if len(text) > 1024:
-        sig = SIGNATURE if text.endswith(SIGNATURE) else ""
-        body = text[: len(text) - len(sig)].rstrip() if sig else text
-        body = body[: 1024 - len(sig) - 2].rsplit(" ", 1)[0].rstrip(" ,.;") + "…"
-        text = body + (("\n\n" + sig) if sig else "")
+    if visible_len(text) > 1024:
+        text = text[:1020].rsplit(" ", 1)[0].rstrip(" ,.;") + "…"
     return text
 
 
@@ -444,7 +521,7 @@ def create_post(req_id):
         g = None
         try:
             model, t2, text = gemini(topic, history)
-            text = clean(text)
+            text = clean(text, t2 or topic)
             if len(text) > MAX_LEN:
                 text = shorten(text)
             if problems(text, history) or (not rq.get("topic") and topic_taken(t2, recent_topics(history))):
@@ -456,7 +533,7 @@ def create_post(req_id):
             item = from_pool(history)
             g = {"source": "pool", "model": "", "pool_id": item["id"]}
             topic, text = item["topic"], item["text"].strip()
-        text = fit_caption(text)
+        text = fit_caption(apply_style(text, topic))
     print(f"Новый пост ({g['source']}); тема: {topic}; символов: {len(text)}; куда: {delivery}")
     print("-----"); print(text); print("-----")
 
@@ -506,6 +583,9 @@ def create_post(req_id):
     return 0
 
 
+def daily_post_plain(t):
+    return re.sub(r"</?(?:b|i|u|s|code|blockquote)>", "", t or "")
+
 def image_job(req_id, preview=False):
     """Меняет только картинку черновика: новая надпись, своё фото или перерисовка. Текст поста не меняется."""
     import base64, secrets
@@ -522,7 +602,8 @@ def image_job(req_id, preview=False):
     try:
         if action == "quote" and not rq.get("image_b64"):
             quote = re.sub(r"\s+", " ", rq.get("quote") or "").strip()
-            daily_image.render_preview_card(d.get("text", ""), photo, seed=d.get("id"), quote=quote)
+            daily_image.render_preview_card(d.get("text", ""), photo, seed=d.get("id"), quote=quote,
+                                             signature=d.get("show_signature", True) is not False)
             kind = "card"
         elif action == "photo" or (action == "quote" and rq.get("image_b64")):
             if not rq.get("image_b64"):
@@ -534,9 +615,23 @@ def image_job(req_id, preview=False):
                 kind, quote = "card", re.sub(r"\s+", " ", rq.get("quote") or "").strip()
             else:
                 kind, quote = "custom", ""
+        elif action == "restyle":
+            # правка из чата: новая надпись и/или подпись на карточке (или своё фото с изменённой подписью)
+            show_sig = rq.get("show_signature", True) is not False
+            quote = re.sub(r"\s+", " ", rq.get("quote") or "").strip() or None
+            src_b64 = rq.get("image_b64") or (res.get("current_b64") if d.get("image") == "custom" else "")
+            if src_b64 and d.get("image") == "custom":
+                src = out_dir / f"src-{req_id}"
+                # своё фото не перерисовываем (подпись на нём уже такая, как выбрано при загрузке)
+                photo.write_bytes(base64.b64decode(src_b64))
+                kind, quote = "custom", ""
+            else:
+                daily_image.render_preview_card(daily_post_plain(d.get("text", "")), photo, seed=d.get("id"), quote=quote, signature=show_sig)
+                kind = "card"
         elif action == "redraw":
             kind, _ = daily_image.make_image(d.get("topic", ""), d.get("text", ""), photo, force_card=FORCE_CARD,
-                                             day=d.get("id", "") + "-" + secrets.token_hex(2), quote=quote)
+                                             day=d.get("id", "") + "-" + secrets.token_hex(2), quote=quote,
+                                             signature=d.get("show_signature", True) is not False)
         elif action == "preview":
             if res.get("current_b64") and not rq.get("quote"):
                 photo.write_bytes(base64.b64decode(res["current_b64"]))

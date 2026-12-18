@@ -18,6 +18,34 @@ window.App = (function () {
   $("#plans-consult").innerHTML = C.plans.filter((p) => p.group === "consult").map(planCard).join("");
   $("#bookPlan").innerHTML = C.plans.filter((p) => p.group === "consult").map((p) => '<option value="' + p.id + '">' + esc(p.title) + " — " + esc(price(p.price)) + "</option>").join("");
 
+  /* живые цены из бота (если сохранены); при любой ошибке остаются цены из config.js */
+  function renderPlans() {
+    $("#plans-base").innerHTML = C.plans.filter((p) => p.group === "base" && !p.hidden).map(planCard).join("");
+    $("#plans-consult").innerHTML = C.plans.filter((p) => p.group === "consult" && !p.hidden).map(planCard).join("");
+    const sel = $("#bookPlan"), prev = sel.value;
+    sel.innerHTML = C.plans.filter((p) => p.group === "consult" && !p.hidden).map((p) => '<option value="' + p.id + '">' + esc(p.title) + " — " + esc(price(p.price)) + "</option>").join("");
+    if (prev && [...sel.options].some((o) => o.value === prev)) sel.value = prev;
+  }
+  (function loadLivePrices() {
+    const ep = (C.notifyEndpoint || "").replace(/\/$/, "");
+    if (!ep || !window.fetch) return;
+    const ctrl = window.AbortController ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 6000) : null;
+    fetch(ep + "/api/prices", { cache: "no-store", signal: ctrl ? ctrl.signal : undefined }).then((r) => r.ok ? r.json() : null).then((j) => {
+      if (timer) clearTimeout(timer);
+      if (!j || !j.prices || !Object.keys(j.prices).length) return;
+      C.plans.forEach((p) => {
+        const e = j.prices[p.id];
+        if (!e) return;
+        if (typeof e.price === "string") p.price = e.price;
+        if (e.title) p.title = e.title;
+        if (typeof e.period === "string" && e.period) p.period = e.period;
+        if (typeof e.hidden === "boolean") p.hidden = e.hidden;
+      });
+      renderPlans();
+    }).catch(() => { if (timer) clearTimeout(timer); });
+  })();
+
   /* ---------- оформление заказа: тариф → оплата → уведомление → ключ ---------- */
   let cur = null;
   const modal = $("#orderModal");

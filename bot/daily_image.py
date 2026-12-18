@@ -122,11 +122,12 @@ def add_signature(img):
 
 # ---------------------------------------------------------------- fallback card
 STEP = re.compile(r"^(затем|потом|далее|после|сначала|попробуйте|представьте|сделайте|сядьте|встаньте|закройте|положите|запишите|вспомните|выберите|повторите|идите|смотрите|спросите|начните|обратите)", re.I)
-GREET = re.compile(r"^(Дорогие мои|Любимые|Мои хорошие|Мои дорогие|Друзья|Мои любимые)\s*[,!]\s*", re.I)
+GREET = re.compile(r"^(?:(?:Доброе утро|Добрый вечер|Добрый день)\s*,\s*)?(?:Дорогие мои|Любимые мои|Мои любимые|Мои хорошие|Мои дорогие|Любимые|Дорогие|Друзья)\s*[,!.…]\s*", re.I)
 BULLET = re.compile(r"^\s*([•\-–—▪▫*]|\d|[0-9]️⃣|[\u2600-\u27BF\U0001F300-\U0001FAFF]\uFE0F?\u20E3)")
 
 
 def pick_quote(text):
+    text = re.sub(r"</?(?:b|i|u|s|code|blockquote)>", "", text or "")
     body = text.split("Марьям Микаелян")[0]
     cands = []
     for raw in body.split("\n"):
@@ -245,7 +246,7 @@ def card(text, seed=None, quote=None):
     return img.convert("RGB")
 
 
-def make_image(topic, text, out_path, force_card=False, day="", quote=None):
+def make_image(topic, text, out_path, force_card=False, day="", quote=None, signature=True):
     """Создаёт картинку (AI или карточку) и сохраняет JPEG. Возвращает (вид, модель)."""
     kind, model = "card", ""
     img = None
@@ -258,15 +259,18 @@ def make_image(topic, text, out_path, force_card=False, day="", quote=None):
             print("AI-картинка недоступна:", e, "— рисую фирменную карточку.")
     if img is None:
         img = card(text, seed=day or topic, quote=quote)
-    img = add_signature(img)
+    if signature:
+        img = add_signature(img)
     Path(out_path).parent.mkdir(parents=True, exist_ok=True)
     img.save(out_path, "JPEG", quality=90, optimize=True, progressive=True)
     return kind, model
 
 
-def render_preview_card(text, out_path, seed=None, quote=None):
+def render_preview_card(text, out_path, seed=None, quote=None, signature=True):
     """Фирменная карточка с подписью — ровно то, что уходит в черновик."""
-    img = add_signature(card(text, seed=seed, quote=quote))
+    img = card(text, seed=seed, quote=quote)
+    if signature:
+        img = add_signature(img)
     Path(out_path).parent.mkdir(parents=True, exist_ok=True)
     img.save(out_path, "JPEG", quality=90, optimize=True, progressive=True)
     return out_path

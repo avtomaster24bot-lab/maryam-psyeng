@@ -18,7 +18,31 @@ const json = (o, status = 200, headers = {}) =>
 
 const lower = (s) => String(s || "").replace(/^@/, "").toLowerCase();
 
+function htmlifyCaption(t) {
+  const html = safeHtml(t);
+  return /<\/?(?:b|i|u|s|code|blockquote)>/.test(html) ? html : String(t || "");
+}
+function isHtml(t) { return /<\/?(?:b|i|u|s|code|blockquote)>/.test(String(t || "")); }
+
 async function tg(env, method, body, isForm = false) {
+  // подписи с Telegram-HTML (<b>заголовок</b>) отправляем с parse_mode=HTML
+  if (!isForm && body && typeof body === "object" && typeof body.caption === "string" && !body.parse_mode) {
+    const c = htmlifyCaption(body.caption);
+    if (isHtml(c)) body = { ...body, caption: c, parse_mode: "HTML" };
+  }
+  if (isForm && body && typeof body.get === "function" && typeof body.get("caption") === "string") {
+    const c = htmlifyCaption(body.get("caption"));
+    if (isHtml(c)) { body.set("caption", c); body.set("parse_mode", "HTML"); }
+  }
+  if (isForm && body && typeof body.get === "function") {
+    const media = body.get("media");
+    if (typeof media === "string") {
+      try {
+        const m = JSON.parse(media);
+        if (typeof m.caption === "string") { const mc = htmlifyCaption(m.caption); if (isHtml(mc)) { m.caption = mc; m.parse_mode = "HTML"; body.set("media", JSON.stringify(m)); } }
+      } catch {}
+    }
+  }
   const r = await fetch("https://api.telegram.org/bot" + env.BOT_TOKEN + "/" + method, {
     method: "POST",
     headers: isForm ? undefined : { "Content-Type": "application/json" },
@@ -122,6 +146,7 @@ async function sendStoredDraft(env, d, chat_id) {
   if (res.ok) {
     d.messages = d.messages || [];
     d.messages.push({ chat_id: String(chat_id), message_id: res.result.message_id });
+    await env.KV.put("msg:" + chat_id + ":" + res.result.message_id, d.id, { expirationTtl: 60 * 86400 });
     if (res.result.photo) d.file_id = res.result.photo[res.result.photo.length - 1].file_id;
     if (res.result.video) d.file_id = res.result.video.file_id;
     if (d.status !== "scheduled") d.status = "pending";
@@ -138,6 +163,7 @@ async function sendDraftTo(env, d, chat_id) {
   if (res.ok) {
     d.messages = d.messages || [];
     d.messages.push({ chat_id: String(chat_id), message_id: res.result.message_id });
+    await env.KV.put("msg:" + chat_id + ":" + res.result.message_id, d.id, { expirationTtl: 60 * 86400 });
     if (d.status !== "scheduled") d.status = "pending";
     d.sent_at = new Date().toISOString();
   }
@@ -260,14 +286,26 @@ async function onCallback(env, cq) {
     await answer("Жду новый текст");
     return;
   }
+  if (action === "price") {
+    if (!PLAN_TITLES[id]) { await answer("Тариф не найден", true); return; }
+    await kvPut(env, "price:" + chat.id, { plan_id: id, at: Date.now() });
+    await tg(env, "sendMessage", { chat_id: chat.id, text: "Введите новую цену для «" + PLAN_TITLES[id] + "» (например 5 000 ₽ или 25 000 ₸, или «-» чтобы очистить).\nОтменить: /cancel" });
+    await answer("");
+    return;
+  }
   await answer("Неизвестная кнопка");
 }
 
 async function onMessage(env, msg) {
   const chat = msg.chat || {};
   await rememberUser(env, msg.from, chat);
+  if (chat.type === "private" && isReviewer(env, msg.from) && /^\/(cancel|start)/.test(String(msg.text || ""))) {
+    await env.KV.delete("price:" + chat.id);
+  }
   if (chat.type !== "private") return;
+  if (await handlePricesCommand(env, msg)) return;
   if (await handleCommand(env, msg)) return;
+  if (isReviewer(env, msg.from) && !msg.photo && await handleReviewerFreeText(env, msg)) return;
   const text = String(msg.text || "");
   if (/^\/start/.test(text)) {
     const who = isReviewer(env, msg.from) ? "reviewer" : "guest";
@@ -368,7 +406,7 @@ async function jobApi(req, env, url) {
     if (d.media !== "video" && d.file_id) { const f = await fetchTelegramFile(env, d.file_id); if (f) current_b64 = toB64(f.buf); }
     if (!current_b64 && d.media !== "video") { const b = await env.KV.get("image:" + d.id, "arrayBuffer"); if (b) current_b64 = toB64(b); }
     if (!current_b64 && d.preview_id) { const f = await fetchTelegramFile(env, d.preview_id); if (f) current_b64 = toB64(f.buf); }
-    return json({ ok: true, request: { ...r, image_b64 }, draft: { id: d.id, text: d.text, topic: d.topic, media: d.media || "photo",
+    return json({ ok: true, request: { ...r, image_b64 }, draft: { id: d.id, text: d.text, topic: d.topic, media: d.media || "photo", show_signature: d.show_signature !== false,
       track: d.track || "", image: d.image || "", quote: d.quote || "", status: d.status }, current_b64 });
   }
 
@@ -394,7 +432,13 @@ async function jobApi(req, env, url) {
     if (body.quote !== undefined) d.quote = body.quote || "";
     if (body.image) d.image = body.image;
     d.image_busy = ""; d.image_updated_at = new Date().toISOString(); d.image_error = "";
+    const notify = d.ai_notify;
+    d.ai_notify = "";
     await kvPut(env, "draft:" + d.id, d);
+    if (notify && ["pending", "scheduled", "waiting_reviewer"].includes(d.status)) {
+      await tg(env, "sendMessage", { chat_id: notify, text: "🖼 Картинка обновлена. Вот обновлённый черновик:" });
+      await sendDraftPreviewTo(env, d, notify);
+    }
     return json({ ok: true });
   }
 
@@ -423,6 +467,7 @@ async function jobApi(req, env, url) {
     if (!d) return json({ ok: false, error: "no draft" }, 404);
     d.file_id = body.file_id || d.file_id;
     d.messages = body.messages || d.messages || [];
+    await rememberMessages(env, d);
     d.status = body.status || (d.messages.length ? "pending" : "waiting_reviewer");
     if (body.image_b64) {
       const bin = Uint8Array.from(atob(body.image_b64), (c) => c.charCodeAt(0));
@@ -470,6 +515,7 @@ export default {
 
     if (url.pathname.startsWith("/job/")) return jobApi(req, env, url);
     if (url.pathname.startsWith("/admin/")) return adminApi(req, env, url);
+    if (url.pathname === "/api/prices") return pricesApi(req, env);
 
     // Заявки с сайта
     const origin = env.ALLOWED_ORIGIN || "*";
@@ -845,7 +891,10 @@ const HELP = "📝 Управление постами\n\n" +
   "Пришлите фото с подписью — черновик с вашим фото и текстом\n" +
   "✏️ Править — кнопка под черновиком: бот попросит новый текст\n" +
   "🖼 Картинка — кнопка под черновиком: новая надпись, своё фото или перерисовать\n" +
-  "/cancel — отменить правку\n\n" +
+  "/cancel — отменить правку\n" +
+  "/prices — цены на сайте (можно изменить кнопками)\n\n" +
+  "Можно просто ответить на черновик обычными словами: «Замени вспомните на помните», «Убери подпись из поста».\n" +
+  "«Напиши пост» или «Напиши пост про границы» — подготовлю новый черновик.\n\n" +
   "В канал ничего не уходит без «✅ Опубликовать» (кроме поста, который вы сами запланировали в админке).";
 
 
@@ -867,7 +916,8 @@ async function requestImage(env, d, spec) {
   if (d.image_busy && Date.now() - Date.parse(d.image_busy_at || 0) < 10 * 60e3) return { ok: false, error: "Картинка уже обновляется" };
   const id = "i" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const req = { id, draft_id: d.id, action: spec.action, quote: spec.quote || "", signature: !!spec.signature,
-    tg_photo: spec.tg_photo || "", has_upload: !!spec.image_b64, rendered: !!spec.image_b64, by: spec.by || "", created_at: new Date().toISOString() };
+    tg_photo: spec.tg_photo || "", has_upload: !!spec.image_b64, rendered: !!spec.image_b64, by: spec.by || "", created_at: new Date().toISOString(),
+    show_signature: spec.show_signature !== false };
   await kvPut(env, "imgreq:" + id, req);
   if (spec.image_b64) {
     const bin = Uint8Array.from(atob(spec.image_b64.replace(/^data:[^,]+,/, "")), (c) => c.charCodeAt(0));
@@ -1009,4 +1059,277 @@ async function runScheduled(env) {
       await publishDraft(env, d, "schedule");
     }
   }
+}
+
+/* ================= Правки обычными словами (Gemini) и цены ================= */
+
+const AI_MODELS = ["gemini-2.5-flash", "gemini-flash-latest", "gemini-2.5-flash-lite"];
+const OPEN_ST = ["pending", "scheduled", "waiting_reviewer"];
+
+function escHtml(t) { return String(t || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+function stripTags(t) { return String(t || "").replace(/<\/?(?:b|i|u|s|code|blockquote)>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&"); }
+function safeHtml(t) {
+  let s = escHtml(t);
+  s = s.replace(/&lt;(\/?)(b|i|u|s|code|blockquote)&gt;/g, "<$1$2>");
+  s = s.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+  return s;
+}
+function visibleLen(t) { return stripTags(t).length; }
+
+async function geminiJSON(env, prompt) {
+  if (!env.GEMINI_API_KEY) throw new Error("GEMINI_API_KEY не задан");
+  let last = "";
+  for (const model of AI_MODELS) {
+    try {
+      const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY },
+        body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }],
+          generationConfig: { temperature: 0.4, responseMimeType: "application/json" } }),
+      });
+      if (!r.ok) { last = model + " HTTP " + r.status; continue; }
+      const j = await r.json();
+      const raw = j.candidates[0].content.parts.map((p) => p.text || "").join("");
+      return JSON.parse(raw.replace(/^\s*\`\`\`(?:json)?\s*|\s*\`\`\`\s*$/g, ""));
+    } catch (e) { last = model + " " + (e && e.message); }
+  }
+  throw new Error(last || "Gemini недоступен");
+}
+
+async function draftByMessage(env, chatId, messageId) {
+  const direct = await env.KV.get("msg:" + chatId + ":" + messageId);
+  if (direct) { const d = await kvGet(env, "draft:" + direct); if (d) return d; }
+  for (const d of await listDrafts(env)) {
+    if ((d.messages || []).some((m) => String(m.chat_id) === String(chatId) && String(m.message_id) === String(messageId))) return d;
+  }
+  return null;
+}
+async function rememberMessages(env, d) {
+  for (const m of d.messages || []) await env.KV.put("msg:" + m.chat_id + ":" + m.message_id, d.id, { expirationTtl: 60 * 86400 });
+}
+
+async function openDrafts(env) {
+  return (await listDrafts(env)).filter((d) => OPEN_ST.includes(d.status));
+}
+
+function editPrompt(d, instruction) {
+  const quote = d.quote || "";
+  return "Ты — редактор постов Telegram-канала Марьям Микаелян («Психолог · Энергопрактик · Ясновидящая»).\n" +
+    "Ниже текущий текст поста (может содержать Telegram-HTML, например <b>заголовок</b>), текущая надпись на картинке-карточке и указание автора.\n\n" +
+    "ТЕКСТ ПОСТА:\n\"\"\"\n" + d.text + "\n\"\"\"\n" +
+    "НАДПИСЬ НА КАРТИНКЕ: \"\"\"" + (quote || "(не задана — выбери короткую цитату из поста, до 140 символов)") + "\"\"\"\n" +
+    "ПОДПИСЬ «Марьям Микаелян» НА КАРТИНКЕ СЕЙЧАС: " + (d.show_signature === false ? "нет" : "есть") + "\n\n" +
+    "УКАЗАНИЕ АВТОРА:\n\"\"\"\n" + instruction + "\n\"\"\"\n\n" +
+    "Правила стиля:\n" +
+    "- Первая строка поста — заголовок в <b>…</b>. Если автор просит заголовок — поставь именно его.\n" +
+    "- Не используй обращения «мои любимые», «любимые мои», «дорогие мои», «мои хорошие» и похожие. Тон тёплый, но собранный: «мягко и уверенно».\n" +
+    "- В тексте поста нет подписи «Марьям Микаелян» / @Maryam_PsyEng внизу, если автор сам не просит её добавить. На картинке подпись остаётся, если автор не просит убрать её именно с картинки.\n" +
+    "- ВЫПОЛНИ указание автора буквально и полностью: если просят заменить слово — замени все такие слова (с учётом формы), если просят убрать что-то — убери. Если указание касается только заголовка или подписи, не меняй остальной текст без необходимости.\n" +
+    "- Если автор просит убрать обращение из картинки — убери его из надписи на карточке.\n" +
+    "- show_signature = false ТОЛЬКО если автор прямо просит убрать подпись «Марьям Микаелян» с картинки; иначе оставь текущее значение.\n" +
+    "- Перед ответом сверь результат с указанием: все запрошенные изменения должны быть сделаны.\n" +
+    "- Используй только Telegram-HTML теги <b>, <i>, <u>, <s>, <code>, <blockquote>; никакого markdown (**). Символы <, >, & вне тегов пиши как &lt;, &gt;, &amp;.\n" +
+    "- Текст поста — не длиннее 1024 символов без учёта тегов.\n\n" +
+    "Верни строго JSON:\n" +
+    "{\"text\": \"обновлённый текст поста\", \"card_quote\": \"надпись на картинке\", \"image_changed\": true/false, \"show_signature\": true/false, \"summary\": \"одна короткая строка по-русски, что изменено\"}\n" +
+    "image_changed = true, если изменилась надпись на картинке или подпись на картинке.";
+}
+
+async function sendDraftPreviewTo(env, d, chatId) {
+  const before = (d.messages || []).length;
+  const ok = d.file_id ? await sendDraftTo(env, d, chatId) : await sendStoredDraft(env, d, chatId);
+  await kvPut(env, "draft:" + d.id, d);
+  await rememberMessages(env, d);
+  if (!ok) await tg(env, "sendMessage", { chat_id: chatId, text: "Обновлённый текст:\n\n" + stripTags(d.text) });
+  return ok || before;
+}
+
+async function applyAiEdit(env, chat, d, instruction) {
+  const say = (t) => tg(env, "sendMessage", { chat_id: chat.id, text: t, disable_web_page_preview: true });
+  if (!OPEN_ST.includes(d.status)) { await say("Этот черновик уже нельзя править."); return; }
+  await tg(env, "sendChatAction", { chat_id: chat.id, action: "typing" });
+  let res;
+  try { res = await geminiJSON(env, editPrompt(d, instruction)); }
+  catch (e) { await say("Не получилось обработать правку — попробуйте ещё раз чуть позже или нажмите «✏️ Править», чтобы прислать готовый текст."); return; }
+
+  const before = { quote: d.quote || "", sig: d.show_signature !== false };
+  let text = safeHtml(String(res.text || "")).trim();
+  if (!text || visibleLen(text) > 1024) text = d.text;
+  const quote = stripTags(String(res.card_quote != null ? res.card_quote : before.quote)).trim().slice(0, 200);
+  let sig = res.show_signature === false ? false : true;
+  if (res.show_signature === undefined || res.show_signature === null) sig = before.sig;
+  // подстраховка: простые указания выполняем сами, если модель их пропустила
+  const instr = String(instruction);
+  const rep = instr.match(/(?:замени|поменяй|исправь)\s+(?:слово\s+)?[«"]?([^«»"]+?)[»"]?\s+на\s+[«"]?([^«»"]+?)[»"]?\s*[.!]?$/i);
+  const rep2 = !rep && instr.match(/^[«"]?([^«»"]+?)[»"]?\s+(?:замени|поменяй|исправь)\s+на\s+[«"]?([^«»"]+?)[»"]?\s*[.!]?$/i);
+  if (rep || rep2) {
+    const a = (rep || rep2)[1].trim(), b = (rep || rep2)[2].trim();
+    if (a && stripTags(text).toLowerCase().includes(a.toLowerCase())) {
+      const low = text.toLowerCase(), al = a.toLowerCase();
+      let out = "", pos = 0, k;
+      while ((k = low.indexOf(al, pos)) !== -1) {
+        const m = text.slice(k, k + a.length);
+        out += text.slice(pos, k) + (m[0] === m[0].toUpperCase() ? b[0].toUpperCase() + b.slice(1) : b);
+        pos = k + a.length;
+      }
+      text = out + text.slice(pos);
+    }
+  }
+  const sigParts = instr.split(/подпис/i);
+  if (sigParts.length > 1 && /(убер|удал|без подпис)/i.test(instr) && !/(картинк|изображен|фото)/i.test(sigParts[1].split(/[,.]/)[0])) {
+    text = text.replace(/\n*\s*(?:[—–-]\s*)?Марьям Микаелян\s*(?:\n\s*Психолог\s*·\s*Энергопрактик\s*·\s*Ясновидящая)?\s*$/i, "").trim();
+  }
+  if (sigParts.length > 1 && /(картинк|изображен)/i.test(instr) && /(оставь|остав|не убирай|не трогай)/i.test(instr)) sig = before.sig;
+  const imageChanged = !!res.image_changed || (!!quote && quote !== before.quote) || sig !== before.sig;
+
+  d.text = text;
+  if (quote) d.quote = quote;
+  d.show_signature = sig;
+  d.edited_at = new Date().toISOString();
+  d.edited_by = "ai";
+  await kvPut(env, "draft:" + d.id, d);
+  const summary = String(res.summary || "Правки внесены").slice(0, 200);
+
+  if (imageChanged) {
+    await refreshDraftMessages(env, d, "");
+    await say("Приняла правки, обновляю картинку… (" + summary + ")");
+    const r = await requestImage(env, d, { action: "restyle", quote: d.quote || "", show_signature: sig, by: "ai" });
+    if (!r.ok) {
+      await say("Текст обновлён, но картинку обновить не удалось: " + r.error);
+      await sendDraftPreviewTo(env, d, chat.id);
+    } else {
+      d = await kvGet(env, "draft:" + d.id);
+      d.ai_notify = String(chat.id);
+      await kvPut(env, "draft:" + d.id, d);
+    }
+    return;
+  }
+  await refreshDraftMessages(env, d, "");
+  await say("✏️ " + summary);
+  await sendDraftPreviewTo(env, d, chat.id);
+}
+
+const NEW_POST_RE = /^\s*(?:напиши|сделай|создай|сгенерируй|подготовь|придумай|новый)\s+(?:мне\s+)?(?:новый\s+)?пост(?![а-яё])[\s:,—-]*(.*)$/isu;
+
+async function handleReviewerFreeText(env, msg) {
+  const chat = msg.chat;
+  const text = String(msg.text || "").trim();
+  const say = (t) => tg(env, "sendMessage", { chat_id: chat.id, text: t, disable_web_page_preview: true });
+
+  const pstate = await kvGet(env, "price:" + chat.id);
+  if (pstate && text && !text.startsWith("/")) {
+    if (Date.now() - (pstate.at || 0) > 30 * 60e3) { await env.KV.delete("price:" + chat.id); }
+    else {
+      await env.KV.delete("price:" + chat.id);
+      const price = text === "-" || text === "—" ? "" : text.slice(0, 40);
+      const prices = (await kvGet(env, "prices")) || { prices: {} };
+      prices.prices = prices.prices || {};
+      prices.prices[pstate.plan_id] = { ...(prices.prices[pstate.plan_id] || {}), price };
+      prices.updatedAt = new Date().toISOString();
+      await kvPut(env, "prices", prices);
+      await say("✅ Цена обновлена на сайте! «" + (PLAN_TITLES[pstate.plan_id] || pstate.plan_id) + "»: " + (price || "Цена уточняется"));
+      return true;
+    }
+  }
+  if (!text || text.startsWith("/")) return false;
+
+  const m = text.match(NEW_POST_RE);
+  if (m) {
+    const topic = (m[1] || "").replace(/^(?:про|о|об|на тему)\s+/i, "").trim().slice(0, 200);
+    const r = await createRequest(env, { topic, text: "", delivery: "review", format: "photo", by: msg.from.username || String(msg.from.id) });
+    await say(r.ok ? "Пишу новый пост" + (topic ? " про «" + topic + "»" : "") + ", через минуту пришлю черновик." : "Не получилось: " + r.error);
+    return true;
+  }
+
+  if (msg.reply_to_message) {
+    const d = await draftByMessage(env, chat.id, msg.reply_to_message.message_id);
+    if (d) { await applyAiEdit(env, chat, d, text); return true; }
+  }
+
+  const open = await openDrafts(env);
+  const looksLikeEdit = /^(начни|убери|замени|поменяй|исправь|добавь|сделай|перепиши|сократи|измени|удали|вставь|пусть|надо|нужно|вместо)/i.test(text);
+  if (open.length === 1 && looksLikeEdit) { await applyAiEdit(env, chat, open[0], text); return true; }
+  if (open.length > 1 && looksLikeEdit) {
+    await say("Сейчас ожидают решения несколько черновиков. Ответьте на сообщение нужного черновика и напишите правку.");
+    return true;
+  }
+
+  await say("Я понимаю правки обычными словами 🙂\n\n• Ответьте на любой черновик и напишите, что изменить — например: «Замени вспомните на помните» или «Подпись убери из поста».\n• «Напиши пост» или «Напиши пост про границы» — подготовлю новый черновик.\n• /drafts — черновики, которые ждут решения\n• /prices — цены на сайте\n• /help — все команды");
+  return true;
+}
+
+/* ---------- цены ---------- */
+const PLAN_TITLES = {
+  "base-topic": "Одна тема базы",
+  "base-month": "Вся база эфиров — месяц",
+  "base-3m": "Вся база эфиров — 3 месяца",
+  "consult-intro": "Консультация-знакомство",
+  "consult": "Индивидуальная консультация",
+  "razbor": "Личный разбор",
+};
+const PLAN_DEFAULTS = { "consult-intro": "888 ₽" };
+const PLAN_GROUPS = { "base-topic": "База эфиров", "base-month": "База эфиров", "base-3m": "База эфиров", "consult-intro": "Консультации", "consult": "Консультации", "razbor": "Консультации" };
+
+function cleanPriceEntry(v) {
+  const o = {};
+  if (v && typeof v === "object") {
+    if (typeof v.price === "string") o.price = v.price.trim().slice(0, 40);
+    if (typeof v.title === "string" && v.title.trim()) o.title = v.title.trim().slice(0, 120);
+    if (typeof v.period === "string") o.period = v.period.trim().slice(0, 120);
+    if (typeof v.hidden === "boolean") o.hidden = v.hidden;
+  } else if (typeof v === "string") o.price = v.trim().slice(0, 40);
+  return o;
+}
+
+async function pricesApi(req, env) {
+  const cors = {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization",
+  };
+  if (req.method === "OPTIONS") return new Response(null, { headers: cors });
+  if (req.method === "GET") {
+    const p = (await kvGet(env, "prices")) || { prices: {}, updatedAt: null };
+    return json({ ok: true, prices: p.prices || {}, updatedAt: p.updatedAt || null }, 200, { ...cors, "Cache-Control": "no-store" });
+  }
+  if (req.method !== "POST") return json({ ok: false, error: "method" }, 405, cors);
+  const ip = req.headers.get("CF-Connecting-IP") || "unknown";
+  const rl = await rlGet(env, ip);
+  if (rl.n >= RL_MAX) return json({ ok: false, error: "Слишком много неверных попыток. Подождите 15 минут." }, 429, cors);
+  if (!(await verifyAdminKey(env, bearer(req)))) {
+    await rlFail(env, ip, rl);
+    return json({ ok: false, error: "Неверный мастер-ключ" }, 401, cors);
+  }
+  const body = await req.json().catch(() => ({}));
+  const src = body.prices && typeof body.prices === "object" ? body.prices : null;
+  if (!src) return json({ ok: false, error: "Нет цен" }, 400, cors);
+  const cur = (await kvGet(env, "prices")) || { prices: {} };
+  const out = { ...(cur.prices || {}) };
+  for (const id of Object.keys(PLAN_TITLES)) if (id in src) out[id] = cleanPriceEntry(src[id]);
+  const saved = { prices: out, updatedAt: new Date().toISOString() };
+  await kvPut(env, "prices", saved);
+  return json({ ok: true, ...saved }, 200, cors);
+}
+
+function priceButtons() {
+  return { inline_keyboard: Object.keys(PLAN_TITLES).map((id) => [{ text: "✏️ " + PLAN_TITLES[id], callback_data: "price:" + id }]) };
+}
+async function pricesText(env) {
+  const p = ((await kvGet(env, "prices")) || {}).prices || {};
+  let out = "💰 Цены на сайте\n", group = "";
+  for (const id of Object.keys(PLAN_TITLES)) {
+    if (PLAN_GROUPS[id] !== group) { group = PLAN_GROUPS[id]; out += "\n" + group + ":\n"; }
+    const e = p[id] || {};
+    const price = e.price !== undefined ? e.price : (PLAN_DEFAULTS[id] || "");
+    out += "• " + (e.title || PLAN_TITLES[id]) + " — " + (price || "Цена уточняется") + (e.hidden ? " (скрыт)" : "") + "\n";
+  }
+  return out + "\nНажмите на тариф, чтобы изменить цену.";
+}
+
+async function handlePricesCommand(env, msg) {
+  const text = String(msg.text || "").trim();
+  if (!/^\/prices(@\w+)?\s*$/.test(text)) return false;
+  if (!isReviewer(env, msg.from)) { await tg(env, "sendMessage", { chat_id: msg.chat.id, text: "Эта команда доступна только Марьям и администратору." }); return true; }
+  await tg(env, "sendMessage", { chat_id: msg.chat.id, text: await pricesText(env), reply_markup: priceButtons() });
+  return true;
 }
