@@ -175,5 +175,12 @@
    "title": "Как пользоваться базой"
   }
  ],
- "revoked": []
+ "revoked": [],
+ "adminReset": {
+  "v": 1,
+  "salt": "JmPcdKCcSZAoKg2bORC+0A==",
+  "iv": "N7oNCshUZ/oMUYak",
+  "ct": "wo3dCosJQV+Eeau6yev24uDFskFh1zkuY0k9aAaQ+XNlTykSTDiHeLypPL2Ia1E7",
+  "created": "2026-12-18T18:16:27.992Z"
+ }
 }

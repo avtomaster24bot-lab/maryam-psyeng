@@ -1,0 +1,42 @@
+name: "🔑 Сменить ключ админки"
+on:
+  workflow_dispatch:
+    inputs:
+      clear_recovery_codes:
+        description: "Сбросить старые резервные коды (отключит прежние резервные коды)"
+        type: boolean
+        default: false
+permissions:
+  contents: write
+concurrency:
+  group: maryam-reset-admin-key
+  cancel-in-progress: false
+jobs:
+  reset:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Установить cryptography
+        run: pip install --quiet "cryptography>=42"
+      - name: Сменить мастер-ключ в data/access.json
+        env:
+          NEW_ADMIN_KEY: ${{ secrets.NEW_ADMIN_KEY }}
+          ADMIN_RESET_SECRET: ${{ secrets.ADMIN_RESET_SECRET }}
+          CLEAR_RECOVERY_CODES: ${{ inputs.clear_recovery_codes }}
+        run: python3 bot/reset_admin_key.py
+      - name: Сохранить в main
+        run: |
+          if git diff --quiet -- data/access.json; then echo "Изменений нет."; exit 0; fi
+          git config user.name "maryam-key-reset"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/access.json
+          git commit -m "Смена мастер-ключа админки через GitHub"
+          for i in 1 2 3; do
+            git pull --rebase origin main && git push origin HEAD:main && exit 0
+            sleep 5
+          done
+          exit 1

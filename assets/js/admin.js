@@ -14,7 +14,11 @@
     e.preventDefault(); $("#mbtn").textContent = "Проверяем…";
     try {
       access = await (await fetch(C.accessFile + "?v=" + Date.now())).json();
+      const published = access;
       const draft = LS("draft"); if (draft) { try { const d = JSON.parse(draft); if (d.updated >= (access.updated || "")) access = d; } catch (_) {} }
+      // ключ, сменённый через GitHub: старый черновик браузера не должен вернуть прежний мастер-ключ
+      if (published.adminKeyResetAt && access !== published && String(access.adminKeyResetAt || "") < String(published.adminKeyResetAt)) { access = published; try { localStorage.removeItem("mm_draft"); localStorage.removeItem("mm_dirty"); } catch (_) {} }
+      if (published.adminReset && !access.adminReset) access.adminReset = published.adminReset;
       const r = await V.open(access, $("#mk").value, "admin");
       if (!r.cek) { $("#merr").innerHTML = '<div class="note" style="margin-top:12px">Неверный мастер-ключ<div style="opacity:.6;font-size:12px;margin-top:6px">' + (await V.diag(access, $("#mk").value)) + (r.error ? " · " + r.error : "") + '</div></div>'; return; }
       cek = r.cek; data = r.data; master = $("#mk").value; recoveryLogin = !!(r.entry && r.entry.recovery); sessionStorage.setItem("mm_m", master);

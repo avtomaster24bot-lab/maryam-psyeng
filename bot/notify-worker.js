@@ -581,10 +581,52 @@ async function kidOf(key) {
 }
 async function authState(env) { return (await kvGet(env, AUTH_KV)) || { master: null, recovery: [] }; }
 
+/* --- Ключ, сменённый через GitHub (data/access.json на main) ---
+   В access.json мастер-ключ и резервные коды хранятся как обёртки общего ключа базы
+   (PBKDF2-SHA256 120 000 → AES-GCM). Если файл на GitHub новее последней синхронизации из админки,
+   проверяем ключ по этим обёрткам: удачная расшифровка = верный ключ. */
+const ACCESS_RAW_URL = "https://raw.githubusercontent.com/avtomaster24bot-lab/maryam-psyeng/main/data/access.json";
+let ghAccessCache = { at: 0, data: null };
+async function githubAccess() {
+  if (ghAccessCache.data && Date.now() - ghAccessCache.at < 60e3) return ghAccessCache.data;
+  try {
+    const r = await fetch(ACCESS_RAW_URL + "?t=" + Math.floor(Date.now() / 60e3), { cf: { cacheTtl: 60, cacheEverything: true } });
+    if (!r.ok) return ghAccessCache.data;
+    const data = await r.json();
+    ghAccessCache = { at: Date.now(), data };
+    return data;
+  } catch { return ghAccessCache.data; }
+}
+async function unwrapsWith(entry, keyNorm) {
+  try {
+    const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(keyNorm), "PBKDF2", false, ["deriveKey"]);
+    const k = await crypto.subtle.deriveKey({ name: "PBKDF2", salt: b64d(entry.salt), iterations: 120000, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+    await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64d(entry.iv) }, k, b64d(entry.ct));
+    return true;
+  } catch { return false; }
+}
+async function verifyAgainstGithub(key, gh) {
+  const n = normKey(key);
+  if (!n) return false;
+  for (const e of gh.keys || []) {
+    if (e.role !== "admin" || e.scope || !e.salt || !e.iv || !e.ct) continue;
+    if (await unwrapsWith(e, n)) return true;
+  }
+  return false;
+}
+function githubIsNewer(gh, st) {
+  if (!gh || !gh.adminKeyResetAt) return false;
+  const g = Date.parse(gh.adminKeyResetAt);
+  const k = Date.parse(st.updated || 0) || 0;
+  return g > k;
+}
+
 async function verifyAdminKey(env, key, st) {
   key = String(key || "").trim();
   if (!key) return false;
   st = st || await authState(env);
+  const gh = await githubAccess();
+  if (githubIsNewer(gh, st)) return verifyAgainstGithub(key, gh);
   if (st.master) { if (await checkHash(key, st.master)) return true; }
   else if (env.ADMIN_KEY && ((await safeEq(key, env.ADMIN_KEY)) || (await safeEq(normKey(key), normKey(env.ADMIN_KEY))))) return true;
   for (const r of st.recovery || []) if (await checkHash(key, r)) return true;
