@@ -132,7 +132,7 @@
   function renderRecovery() {
     const rc = access.keys.filter((k) => k.recovery);
     $("#rcTable").innerHTML = rc.length ? "<tr><th>Код</th><th>Создан</th><th></th></tr>" + rc.map((k) => "<tr><td>" + esc(k.label) + '</td><td>' + esc(k.created || "") + '</td><td><button class="btn btn-ghost btn-sm" data-rcr="' + k.id + '">Отозвать</button></td></tr>').join("") : '<tr><td style="color:var(--muted)">Резервных кодов пока нет.</td></tr>';
-    $$("#rcTable [data-rcr]").forEach((b) => b.onclick = async () => { if (!confirm("Отозвать этот резервный код? Отзыв заработает после публикации.")) return; access.keys = access.keys.filter((k) => k.id !== b.dataset.rcr); await persist(); renderRecovery(); renderKeys(); toast("Код отозван — опубликуйте изменения"); });
+    $$("#rcTable [data-rcr]").forEach((b) => b.onclick = async () => { if (!confirm("Отозвать этот резервный код? Отзыв заработает после публикации.")) return; access.keys = access.keys.filter((k) => k.id !== b.dataset.rcr); await persist(); renderRecovery(); renderKeys(); if (window.MMAdminSync) MMAdminSync.recoveryKeep(access.keys.filter((k) => k.recovery).map((k) => k.kid), sessionStorage.getItem("mm_m") || master); toast("Код отозван — опубликуйте изменения"); });
   }
   function recoveryText(codes) {
     return "РЕЗЕРВНЫЕ КОДЫ ВОССТАНОВЛЕНИЯ — админка сайта Марьям Микаелян\nСоздано: " + new Date().toLocaleString("ru-RU") + "\nАдминка: " + SITE + "admin.html\n\n" + codes.map((c, i) => "Код " + (i + 1) + ":  " + c).join("\n") +
@@ -146,7 +146,8 @@
     bindCustom("mc", "admin", async (cand) => {
       access.keys = access.keys.filter((k) => k.role !== "admin" || k.recovery);
       access.keys.unshift(await V.wrap(cek, cand, { label: "Мастер-ключ (админ)", role: "admin", expires: null }));
-      await persist(); sessionStorage.setItem("mm_m", cand); recoveryLogin = false; $("#recBanner").style.display = "none"; renderKeys();
+      await persist(); const prevAuth = sessionStorage.getItem("mm_m") || master; sessionStorage.setItem("mm_m", cand); master = cand; recoveryLogin = false; $("#recBanner").style.display = "none"; renderKeys();
+      if (window.MMAdminSync) MMAdminSync.masterChanged(cand, prevAuth);
     });
     $("#recGo").onclick = () => { $('#tabs [data-p="pub"]').click(); $("#mcKey").scrollIntoView({ behavior: "smooth", block: "center" }); $("#mcKey").focus(); };
     if (recoveryLogin) $("#recBanner").style.display = "";
@@ -156,6 +157,7 @@
       access.keys = access.keys.filter((k) => !k.recovery); const codes = [];
       for (let i = 1; i <= 3; i++) { const code = genRecovery(); codes.push(code); access.keys.push(await V.wrap(cek, code, { label: "Резервный код " + i, role: "admin", recovery: true, expires: null })); }
       await persist(); renderRecovery(); renderKeys();
+      if (window.MMAdminSync) MMAdminSync.recoveryCodes(codes, sessionStorage.getItem("mm_m") || master);
       $("#rcOut").innerHTML = '<div class="note" style="background:#fde9c9"><b>Сохраните коды сейчас — повторно они не покажутся.</b></div><div id="rcCodes">' + codes.map((c, i) => '<div class="keybox" style="margin-top:8px;font-size:18px">' + esc(c) + "</div>").join("") + '</div><div class="row" style="margin-top:12px"><button class="btn btn-plum btn-sm" id="rcDl">⬇️ Скачать .txt</button><button class="btn btn-ghost btn-sm" id="rcPrint">🖨 Печать</button></div><div class="note" style="margin-top:12px">Чтобы коды заработали на сайте, <b>опубликуйте изменения</b>: «⬇️ Скачать access.json» и загрузка в GitHub (инструкция выше) или «🚀 Опубликовать на GitHub».</div>';
       const txt = recoveryText(codes);
       $("#rcDl").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([txt], { type: "text/plain;charset=utf-8" })); a.download = "maryam-recovery-codes-" + new Date().toISOString().slice(0, 10) + ".txt"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); };
@@ -378,6 +380,6 @@
     $("#sTest").onclick = async () => { const r = await fetch("https://api.telegram.org/bot" + LS("tok") + "/sendMessage", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: LS("me"), text: "🔔 Тест уведомлений с сайта Марьям Микаелян" }) }).then((x) => x.json()).catch((e) => ({ description: String(e) })); $("#sMsg").innerHTML = '<div class="note ' + (r.ok ? "ok" : "") + '">' + (r.ok ? "Работает ✅" : "Ошибка: " + esc(r.description || "")) + "</div>"; };
     $("#pDl").onclick = () => dl("access.json", JSON.stringify(access, null, 1));
     $("#pPub").onclick = async () => { $("#pMsg").textContent = "Публикуем…"; try { await ghPut("data/access.json", JSON.stringify(access, null, 1), "Обновление базы эфиров/ключей из админки"); localStorage.removeItem("mm_dirty"); localStorage.removeItem("mm_draft"); dirty(false); $("#pMsg").innerHTML = '<div class="note ok">Опубликовано ✅ Сайт обновится через 1–2 минуты.</div>'; } catch (e) { $("#pMsg").innerHTML = '<div class="note">' + esc(e.message) + "</div>"; } };
-    $("#mRotate").onclick = async () => { if (!confirm("Создать новый мастер-ключ? Старый перестанет работать после публикации.")) return; const key = V.genKey("MASTER"); access.keys = access.keys.filter((k) => k.role !== "admin" || k.recovery); access.keys.unshift(await V.wrap(cek, key, { label: "Мастер-ключ (админ)", role: "admin", expires: null })); await persist(); sessionStorage.setItem("mm_m", key); $("#mOut").innerHTML = '<div class="keybox" style="margin-top:12px">' + key + '</div><p class="note">Сохраните ключ и нажмите «Опубликовать».</p>'; renderKeys(); };
+    $("#mRotate").onclick = async () => { if (!confirm("Создать новый мастер-ключ? Старый перестанет работать после публикации.")) return; const key = V.genKey("MASTER"); access.keys = access.keys.filter((k) => k.role !== "admin" || k.recovery); access.keys.unshift(await V.wrap(cek, key, { label: "Мастер-ключ (админ)", role: "admin", expires: null })); await persist(); const prevAuth = sessionStorage.getItem("mm_m") || master; sessionStorage.setItem("mm_m", key); master = key; recoveryLogin = false; $("#recBanner").style.display = "none"; if (window.MMAdminSync) MMAdminSync.masterChanged(key, prevAuth); $("#mOut").innerHTML = '<div class="keybox" style="margin-top:12px">' + key + '</div><p class="note">Сохраните ключ и нажмите «Опубликовать».</p>'; renderKeys(); };
   }
 })();

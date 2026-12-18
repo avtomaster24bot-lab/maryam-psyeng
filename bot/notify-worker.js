@@ -432,12 +432,95 @@ async function safeEq(a, b) {
   return diff === 0;
 }
 
+/* --- Ключи админки: синхронизация из admin.html ---
+   В KV "admin:auth" хранятся только солёные PBKDF2-SHA256 хеши мастер-ключа и резервных кодов.
+   Как только там есть хеш мастер-ключа, секрет ADMIN_KEY больше не принимается. */
+const AUTH_KV = "admin:auth";
+const PBKDF2_ITER = 100000;
+const RL_MAX = 10, RL_WINDOW = 15 * 60;
+
+function normKey(k) { return String(k || "").toUpperCase().replace(/[^A-Z0-9]/g, ""); }
+const b64e = (buf) => { const b = new Uint8Array(buf); let s = ""; for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]); return btoa(s); };
+const b64d = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+
+async function pbkdf2(key, salt, iter) {
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(normKey(key)), "PBKDF2", false, ["deriveBits"]);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations: iter, hash: "SHA-256" }, base, 256));
+}
+async function makeHash(key) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  return { salt: b64e(salt), hash: b64e(await pbkdf2(key, salt, PBKDF2_ITER)), iter: PBKDF2_ITER };
+}
+async function checkHash(key, rec) {
+  if (!rec || !rec.salt || !rec.hash) return false;
+  const got = await pbkdf2(key, b64d(rec.salt), rec.iter || PBKDF2_ITER);
+  const want = b64d(rec.hash);
+  if (got.length !== want.length) return false;
+  let diff = 0;
+  for (let i = 0; i < got.length; i++) diff |= got[i] ^ want[i];
+  return diff === 0;
+}
+async function kidOf(key) {
+  const h = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("mm-kid:" + normKey(key))));
+  return Array.from(h).slice(0, 3).map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+async function authState(env) { return (await kvGet(env, AUTH_KV)) || { master: null, recovery: [] }; }
+
+async function verifyAdminKey(env, key, st) {
+  key = String(key || "").trim();
+  if (!key) return false;
+  st = st || await authState(env);
+  if (st.master) { if (await checkHash(key, st.master)) return true; }
+  else if (env.ADMIN_KEY && ((await safeEq(key, env.ADMIN_KEY)) || (await safeEq(normKey(key), normKey(env.ADMIN_KEY))))) return true;
+  for (const r of st.recovery || []) if (await checkHash(key, r)) return true;
+  return false;
+}
+
+function bearer(req) {
+  const m = (req.headers.get("Authorization") || "").match(/^Bearer\s+(.+)$/);
+  return m ? m[1].trim() : "";
+}
 async function adminOK(req, env) {
-  if (!env.ADMIN_KEY) return false;
-  const h = req.headers.get("Authorization") || "";
-  const m = h.match(/^Bearer\s+(.+)$/);
-  if (!m) return false;
-  return safeEq(m[1].trim(), env.ADMIN_KEY);
+  return verifyAdminKey(env, bearer(req));
+}
+
+async function rlGet(env, ip) {
+  const r = await kvGet(env, "rl:" + ip);
+  if (!r || Date.now() - r.start > RL_WINDOW * 1000) return { n: 0, start: Date.now() };
+  return r;
+}
+async function rlFail(env, ip, r) {
+  r.n += 1;
+  await env.KV.put("rl:" + ip, JSON.stringify(r), { expirationTtl: RL_WINDOW });
+}
+
+async function adminSync(env, body, cors) {
+  const st = await authState(env);
+  let changed = false;
+  if (typeof body.new_master === "string" && body.new_master.trim()) {
+    if (normKey(body.new_master).length < 8) return json({ ok: false, error: "Новый мастер-ключ слишком короткий" }, 400, cors);
+    st.master = await makeHash(body.new_master);
+    st.master_updated = new Date().toISOString();
+    changed = true;
+  }
+  if (Array.isArray(body.recovery_codes)) {
+    const list = [];
+    for (const c of body.recovery_codes.slice(0, 20)) {
+      if (typeof c === "string" && normKey(c)) list.push({ ...(await makeHash(c)), kid: await kidOf(c) });
+    }
+    st.recovery = list;
+    changed = true;
+  }
+  if (Array.isArray(body.recovery_keep)) {
+    const keep = new Set(body.recovery_keep.map(String));
+    st.recovery = (st.recovery || []).filter((r) => keep.has(r.kid));
+    changed = true;
+  }
+  if (changed) {
+    st.updated = new Date().toISOString();
+    await kvPut(env, AUTH_KV, st);
+  }
+  return json({ ok: true, master_synced: !!st.master, recovery_count: (st.recovery || []).length }, 200, cors);
 }
 
 async function listDrafts(env) {
@@ -598,8 +681,20 @@ async function adminApi(req, env, url) {
     "Access-Control-Allow-Headers": "Content-Type, Authorization",
   };
   if (req.method === "OPTIONS") return new Response(null, { headers: cors });
-  if (!(await adminOK(req, env))) return json({ ok: false, error: "Неверный мастер-ключ" }, 401, cors);
+  const ip = req.headers.get("CF-Connecting-IP") || "unknown";
+  const rl = await rlGet(env, ip);
+  if (rl.n >= RL_MAX) return json({ ok: false, error: "Слишком много неверных попыток. Подождите 15 минут." }, 429, cors);
+  const st = await authState(env);
+  if (!(await verifyAdminKey(env, bearer(req), st))) {
+    await rlFail(env, ip, rl);
+    return json({ ok: false, error: "Неверный мастер-ключ" }, 401, cors);
+  }
   const path = url.pathname;
+  if (path === "/admin/sync" && req.method === "POST") {
+    const b = await req.json().catch(() => ({}));
+    return adminSync(env, b, cors);
+  }
+  if (path === "/admin/auth-status") return json({ ok: true, master_synced: !!st.master, recovery_count: (st.recovery || []).length }, 200, cors);
   const body = req.method === "POST" ? await req.json().catch(() => ({})) : {};
 
   if (path === "/admin/drafts") {
