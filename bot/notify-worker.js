@@ -47,6 +47,7 @@ function buttons(id) {
     { text: "❌ Отменить", callback_data: "cancel:" + id },
   ], [
     { text: "✏️ Править", callback_data: "edit:" + id },
+    { text: "🖼 Картинка", callback_data: "img:" + id },
   ]] };
 }
 
@@ -227,6 +228,31 @@ async function onCallback(env, cq) {
     await answer("Готовлю новый вариант");
     return;
   }
+  if (action === "img" || action === "imgq" || action === "imgp" || action === "imgr") {
+    if (!["pending", "scheduled", "waiting_reviewer"].includes(d.status)) { await answer("Картинку можно менять только у ожидающего черновика.", true); return; }
+    if (d.image_busy) { await answer("Картинка уже обновляется — подождите 1–3 минуты.", true); return; }
+    if (action === "img") {
+      await tg(env, "sendMessage", { chat_id: chat.id, text: "🖼 Что сделать с картинкой черновика «" + (d.topic || d.day) + "»? Текст поста не изменится.",
+        reply_markup: { inline_keyboard: [
+          [{ text: "✍️ Новая надпись", callback_data: "imgq:" + id }],
+          [{ text: "📷 Своё фото", callback_data: "imgp:" + id }],
+          [{ text: "🎨 Перерисовать", callback_data: "imgr:" + id }],
+        ] } });
+      await answer("");
+      return;
+    }
+    if (action === "imgr") {
+      const r = await requestImage(env, d, { action: "redraw", by: from.username || String(from.id) });
+      await answer(r.ok ? "Перерисовываю — обновлю через 1–3 минуты" : r.error, !r.ok);
+      return;
+    }
+    await kvPut(env, "edit:" + chat.id, { draft_id: id, kind: action === "imgq" ? "quote" : "photo", at: new Date().toISOString() });
+    await tg(env, "sendMessage", { chat_id: chat.id, text: action === "imgq"
+      ? "✍️ Пришлите новую надпись для карточки одним сообщением (до 200 символов).\nОтменить: /cancel"
+      : "📷 Пришлите своё фото.\nМожно добавить подпись «подпись» — тогда на фото появится подпись «Марьям Микаелян».\nОтменить: /cancel" });
+    await answer("");
+    return;
+  }
   if (action === "edit") {
     if (!["pending", "scheduled", "waiting_reviewer"].includes(d.status)) { await answer("Этот черновик уже нельзя править.", true); return; }
     await kvPut(env, "edit:" + chat.id, { draft_id: id, at: new Date().toISOString() });
@@ -327,6 +353,49 @@ async function jobApi(req, env, url) {
       if (f) { const b = new Uint8Array(f.buf); let s2 = ""; for (let i = 0; i < b.length; i += 0x8000) s2 += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); photo_b64 = btoa(s2); }
     }
     return json({ ok: true, request: { ...r, image_b64: r.image_b64 || photo_b64 } });
+  }
+
+  if (path === "/job/image-request") {
+    const r = await kvGet(env, "imgreq:" + url.searchParams.get("id"));
+    if (!r) return json({ ok: false, error: "no request" }, 404);
+    const d = await kvGet(env, "draft:" + r.draft_id);
+    if (!d) return json({ ok: false, error: "no draft" }, 404);
+    const toB64 = (buf) => { const b = new Uint8Array(buf); let s2 = ""; for (let i = 0; i < b.length; i += 0x8000) s2 += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s2); };
+    let image_b64 = "";
+    if (r.has_upload) { const b = await env.KV.get("imgupload:" + r.id, "arrayBuffer"); if (b) image_b64 = toB64(b); }
+    else if (r.tg_photo) { const f = await fetchTelegramFile(env, r.tg_photo); if (f) image_b64 = toB64(f.buf); }
+    let current_b64 = "";
+    if (d.media !== "video" && d.file_id) { const f = await fetchTelegramFile(env, d.file_id); if (f) current_b64 = toB64(f.buf); }
+    if (!current_b64 && d.media !== "video") { const b = await env.KV.get("image:" + d.id, "arrayBuffer"); if (b) current_b64 = toB64(b); }
+    if (!current_b64 && d.preview_id) { const f = await fetchTelegramFile(env, d.preview_id); if (f) current_b64 = toB64(f.buf); }
+    return json({ ok: true, request: { ...r, image_b64 }, draft: { id: d.id, text: d.text, topic: d.topic, media: d.media || "photo",
+      track: d.track || "", image: d.image || "", quote: d.quote || "", status: d.status }, current_b64 });
+  }
+
+  if (path === "/job/image-done" && req.method === "POST") {
+    const d = await kvGet(env, "draft:" + body.draft_id);
+    if (!d) return json({ ok: false, error: "no draft" }, 404);
+    if (body.request_id && d.image_busy && d.image_busy !== body.request_id) return json({ ok: true, skipped: "устаревший запрос" });
+    if (body.error) {
+      d.image_busy = ""; d.image_error = String(body.error).slice(0, 200);
+      await kvPut(env, "draft:" + d.id, d);
+      return json({ ok: true });
+    }
+    if (!["pending", "scheduled", "waiting_reviewer"].includes(d.status)) {
+      d.image_busy = ""; await kvPut(env, "draft:" + d.id, d);
+      return json({ ok: true, skipped: "черновик уже не ожидает решения" });
+    }
+    const bin = Uint8Array.from(atob(body.media_b64), (c) => c.charCodeAt(0));
+    await replaceDraftMedia(env, d, bin.buffer, body.media === "video" ? "video" : "photo");
+    if (body.preview_b64) {
+      const pb = Uint8Array.from(atob(body.preview_b64), (c) => c.charCodeAt(0));
+      await env.KV.put("preview:" + d.id, pb);
+    }
+    if (body.quote !== undefined) d.quote = body.quote || "";
+    if (body.image) d.image = body.image;
+    d.image_busy = ""; d.image_updated_at = new Date().toISOString(); d.image_error = "";
+    await kvPut(env, "draft:" + d.id, d);
+    return json({ ok: true });
   }
 
   if (path === "/job/publish" && req.method === "POST") {
@@ -544,6 +613,7 @@ function draftView(d) {
     media: d.media || "photo", image: d.image || "", created_at: d.created_at || "",
     link: d.link || "", publish_at: d.publish_at || "", delivery: d.delivery || "",
     manual: !!d.manual, replaces: d.replaces || null, edited_at: d.edited_at || "",
+    quote: d.quote || "", image_busy: !!d.image_busy, image_updated_at: d.image_updated_at || "", image_error: d.image_error || "",
     recipients: (d.messages || []).length, has_media: !!d.file_id,
   };
 }
@@ -738,6 +808,19 @@ async function adminApi(req, env, url) {
     const r = await redoDraft(env, d);
     return json(r, r.ok ? 200 : 400, cors);
   }
+  if (path === "/admin/image") {
+    if (!d) return json({ ok: false, error: "Черновик не найден" }, 404, cors);
+    const action = ["quote", "photo", "redraw"].includes(body.action) ? body.action : "";
+    if (!action) return json({ ok: false, error: "Неизвестное действие" }, 400, cors);
+    const quote = String(body.quote || "").trim();
+    if (action === "quote" && (quote.length < 3 || quote.length > 200)) return json({ ok: false, error: "Надпись должна быть от 3 до 200 символов" }, 400, cors);
+    if (action === "photo" && !body.image_b64) return json({ ok: false, error: "Нет фото" }, 400, cors);
+    if (body.image_b64 && body.image_b64.length > 12e6) return json({ ok: false, error: "Фото слишком большое" }, 400, cors);
+    if (action === "quote" && !body.image_b64) return json({ ok: false, error: "Нет картинки предпросмотра" }, 400, cors);
+    // админка присылает готовую картинку из предпросмотра (canvas) — сохраняется ровно то, что видно
+    const r = await requestImage(env, d, { action, quote, image_b64: action === "redraw" ? "" : body.image_b64, signature: !!body.signature, by: "admin" });
+    return json(r, r.ok ? 200 : 400, cors);
+  }
   if (path === "/admin/create") {
     const delivery = ["review", "now", "schedule"].includes(body.delivery) ? body.delivery : "review";
     const text = String(body.text || "").trim();
@@ -761,6 +844,7 @@ const HELP = "📝 Управление постами\n\n" +
   "/new <текст поста> — черновик с вашим текстом (если текст длиннее 200 символов или в несколько строк)\n" +
   "Пришлите фото с подписью — черновик с вашим фото и текстом\n" +
   "✏️ Править — кнопка под черновиком: бот попросит новый текст\n" +
+  "🖼 Картинка — кнопка под черновиком: новая надпись, своё фото или перерисовать\n" +
   "/cancel — отменить правку\n\n" +
   "В канал ничего не уходит без «✅ Опубликовать» (кроме поста, который вы сами запланировали в админке).";
 
@@ -776,6 +860,60 @@ async function deliverToReviewers(env, d) {
   if (sent) await kvPut(env, "draft:" + d.id, d);
 }
 
+
+/* ---------- картинка черновика ---------- */
+async function requestImage(env, d, spec) {
+  if (!["pending", "scheduled", "waiting_reviewer"].includes(d.status)) return { ok: false, error: "Картинку можно менять только у ожидающего черновика" };
+  if (d.image_busy && Date.now() - Date.parse(d.image_busy_at || 0) < 10 * 60e3) return { ok: false, error: "Картинка уже обновляется" };
+  const id = "i" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const req = { id, draft_id: d.id, action: spec.action, quote: spec.quote || "", signature: !!spec.signature,
+    tg_photo: spec.tg_photo || "", has_upload: !!spec.image_b64, rendered: !!spec.image_b64, by: spec.by || "", created_at: new Date().toISOString() };
+  await kvPut(env, "imgreq:" + id, req);
+  if (spec.image_b64) {
+    const bin = Uint8Array.from(atob(spec.image_b64.replace(/^data:[^,]+,/, "")), (c) => c.charCodeAt(0));
+    await env.KV.put("imgupload:" + id, bin);
+  }
+  req.rendered_quote = spec.action === "quote";
+  d.image_busy = id; d.image_busy_at = new Date().toISOString(); d.image_error = "";
+  await kvPut(env, "draft:" + d.id, d);
+  const r = await dispatchWorkflow(env, { mode: "image", request_id: id, draft_id: d.id });
+  if (!r.ok) {
+    d.image_busy = ""; await kvPut(env, "draft:" + d.id, d);
+    return { ok: false, error: "Не удалось запустить обработку (" + (r.error || r.status) + ")" };
+  }
+  return { ok: true, request_id: id };
+}
+
+async function replaceDraftMedia(env, d, buf, media) {
+  d.messages = d.messages || [];
+  let file_id = null;
+  const isVideo = media === "video";
+  const markup = ["pending", "scheduled"].includes(d.status) ? buttons(d.id) : { inline_keyboard: [] };
+  for (const m of d.messages) {
+    const fd = new FormData();
+    fd.append("chat_id", String(m.chat_id));
+    fd.append("message_id", String(m.message_id));
+    fd.append("media", JSON.stringify({ type: isVideo ? "video" : "photo", media: "attach://file", caption: d.text,
+      ...(isVideo ? { supports_streaming: true } : {}) }));
+    fd.append("reply_markup", JSON.stringify(markup));
+    fd.append("file", new Blob([buf], { type: isVideo ? "video/mp4" : "image/jpeg" }), isVideo ? "post.mp4" : "post.jpg");
+    const r = await tg(env, "editMessageMedia", fd, true);
+    if (r.ok && r.result && typeof r.result === "object") {
+      if (r.result.photo) file_id = r.result.photo[r.result.photo.length - 1].file_id;
+      if (r.result.video) file_id = r.result.video.file_id;
+    }
+  }
+  d.media = media;
+  if (file_id) {
+    d.file_id = file_id;
+  } else {
+    // сообщений нет или заменить не удалось — храним файл, file_id появится при следующей отправке
+    d.file_id = null;
+    await env.KV.put("image:" + d.id, buf);
+  }
+  if (file_id) await env.KV.put("image:" + d.id, buf);
+}
+
 async function handleCommand(env, msg) {
   const chat = msg.chat;
   const text = String(msg.text || msg.caption || "").trim();
@@ -786,8 +924,33 @@ async function handleCommand(env, msg) {
   }
 
   const state = await kvGet(env, "edit:" + chat.id);
-  if (state && /^\/cancel/.test(text)) { await env.KV.delete("edit:" + chat.id); await reply("Правка отменена."); return true; }
-  if (state && !text.startsWith("/")) {
+  if (state && /^\/cancel/.test(text)) { await env.KV.delete("edit:" + chat.id); await reply(state.kind ? "Изменение картинки отменено." : "Правка отменена."); return true; }
+  if (state && state.kind === "quote" && !text.startsWith("/")) {
+    await env.KV.delete("edit:" + chat.id);
+    const d = await kvGet(env, "draft:" + state.draft_id);
+    if (!d) { await reply("Черновик не найден."); return true; }
+    if (msg.photo || text.length < 3 || text.length > 200) {
+      await kvPut(env, "edit:" + chat.id, state);
+      await reply("Нужна надпись текстом от 3 до 200 символов. Пришлите её ещё раз или /cancel."); return true;
+    }
+    const r = await requestImage(env, d, { action: "quote", quote: text, by: msg.from.username || String(msg.from.id) });
+    await reply(r.ok ? "🎨 Рисую карточку с новой надписью — обновлю черновик через 1–3 минуты." : "Не получилось: " + r.error);
+    return true;
+  }
+  if (state && state.kind === "photo") {
+    if (!msg.photo) {
+      if (text.startsWith("/")) return false;
+      await reply("Пришлите, пожалуйста, фото (можно с подписью «подпись»). Отменить: /cancel"); return true;
+    }
+    await env.KV.delete("edit:" + chat.id);
+    const d = await kvGet(env, "draft:" + state.draft_id);
+    if (!d) { await reply("Черновик не найден."); return true; }
+    const signature = /подпис/i.test(String(msg.caption || ""));
+    const r = await requestImage(env, d, { action: "photo", tg_photo: msg.photo[msg.photo.length - 1].file_id, signature, by: msg.from.username || String(msg.from.id) });
+    await reply(r.ok ? "📷 Ставлю ваше фото — обновлю черновик через 1–3 минуты." : "Не получилось: " + r.error);
+    return true;
+  }
+  if (state && !text.startsWith("/") && !msg.photo) {
     await env.KV.delete("edit:" + chat.id);
     const d = await kvGet(env, "draft:" + state.draft_id);
     if (!d) { await reply("Черновик не найден."); return true; }

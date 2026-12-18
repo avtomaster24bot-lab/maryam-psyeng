@@ -505,12 +505,78 @@ def create_post(req_id):
     print("Готово.")
     return 0
 
+
+def image_job(req_id, preview=False):
+    """Меняет только картинку черновика: новая надпись, своё фото или перерисовка. Текст поста не меняется."""
+    import base64, secrets
+    if not os.getenv("JOB_SECRET"):
+        print("JOB_SECRET не задан."); return 1
+    res = job("/job/image-request", params={"id": req_id})
+    rq, d = res.get("request") or {}, res.get("draft") or {}
+    action = rq.get("action")
+    out_dir = Path(os.getenv("DAILY_OUT_DIR", "/tmp/maryam-daily"))
+    out_dir.mkdir(parents=True, exist_ok=True)
+    photo = out_dir / f"img-{req_id}.jpg"
+    quote = d.get("quote") or None
+    kind = d.get("image") or "card"
+    try:
+        if action == "quote" and not rq.get("image_b64"):
+            quote = re.sub(r"\s+", " ", rq.get("quote") or "").strip()
+            daily_image.render_preview_card(d.get("text", ""), photo, seed=d.get("id"), quote=quote)
+            kind = "card"
+        elif action == "photo" or (action == "quote" and rq.get("image_b64")):
+            if not rq.get("image_b64"):
+                raise RuntimeError("фото не получено")
+            src = out_dir / f"src-{req_id}"
+            src.write_bytes(base64.b64decode(rq["image_b64"]))
+            daily_image.photo_image(src, photo, signature=bool(rq.get("signature")))
+            if action == "quote":
+                kind, quote = "card", re.sub(r"\s+", " ", rq.get("quote") or "").strip()
+            else:
+                kind, quote = "custom", ""
+        elif action == "redraw":
+            kind, _ = daily_image.make_image(d.get("topic", ""), d.get("text", ""), photo, force_card=FORCE_CARD,
+                                             day=d.get("id", "") + "-" + secrets.token_hex(2), quote=quote)
+        elif action == "preview":
+            if res.get("current_b64") and not rq.get("quote"):
+                photo.write_bytes(base64.b64decode(res["current_b64"]))
+            else:
+                daily_image.render_preview_card(d.get("text", ""), photo, seed=d.get("id"), quote=rq.get("quote") or quote)
+            Path(os.environ.get("PREVIEW_OUT", "/tmp/preview.jpg")).write_bytes(photo.read_bytes())
+            print("Предпросмотр готов.")
+            return 0
+        else:
+            raise RuntimeError("неизвестное действие " + str(action))
+
+        media_path = photo
+        if d.get("media") == "video":
+            track = d.get("track") or daily_video.pick_track([]).name
+            media_path = out_dir / f"img-{req_id}.mp4"
+            daily_video.make_video(photo, daily_video.MUSIC / track, media_path)
+        body = {"draft_id": d.get("id"), "request_id": req_id, "media": d.get("media") or "photo",
+                "media_b64": base64.b64encode(media_path.read_bytes()).decode(),
+                "preview_b64": base64.b64encode(photo.read_bytes()).decode(),
+                "image": kind, "quote": quote or ""}
+        job("/job/image-done", body)
+        print("Картинка черновика", d.get("id"), "обновлена:", action)
+        return 0
+    except Exception as e:
+        print("Ошибка обработки картинки:", e)
+        if action != "preview":
+            try:
+                job("/job/image-done", {"draft_id": d.get("id"), "request_id": req_id, "error": str(e)[:200]})
+            except Exception:
+                pass
+        return 1
+
 def main():
     """Готовит черновик поста с картинкой и отправляет его проверяющему в личный чат с ботом.
     В канал ничего не публикует: публикация — только по кнопке «✅ Опубликовать»."""
     import base64, secrets
     mode = arg_value("--mode", os.getenv("DRAFT_MODE", "daily")) or "daily"
     redo_id = arg_value("--draft-id", os.getenv("REDO_DRAFT_ID", ""))
+    if mode == "image":
+        return image_job(arg_value("--request-id", os.getenv("REQUEST_ID", "")))
     if mode == "create":
         return create_post(arg_value("--request-id", os.getenv("REQUEST_ID", "")))
     day = today_local()

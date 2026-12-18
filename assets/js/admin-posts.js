@@ -6,7 +6,7 @@
   const ST = { pending: ["⏳ Ждёт решения", "#fff3cd"], scheduled: ["⏰ Запланирован", "#e0ecff"], waiting_reviewer: ["📨 Ждёт проверяющего", "#fff3cd"],
     redo_requested: ["🔄 Готовится новый вариант", "#eee"], published: ["✅ Опубликован", "#d9f2e3"], cancelled: ["❌ Отменён", "#f3dede"],
     superseded: ["🔁 Заменён новым вариантом", "#ece7f0"], created: ["… Создаётся", "#eee"], publishing: ["… Публикуется", "#eee"] };
-  let drafts = [], filter = "open", timer = null, mediaUrls = {};
+  let drafts = [], filter = "open", timer = null, mediaUrls = {}, mediaTags = {};
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const key = () => sessionStorage.getItem("mm_m") || "";
   const msg = (t, bad) => { const m = $("#poMsg"); if (m) { m.textContent = t; m.style.color = bad ? "#a33" : "#2a7a4b"; } };
@@ -25,7 +25,9 @@
   function fmt(iso) { try { return new Date(iso).toLocaleString("ru-RU", { timeZone: "Asia/Almaty", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }); } catch { return iso; } }
 
   async function loadMedia(d, el) {
-    if (mediaUrls[d.id]) { el.src = mediaUrls[d.id]; return; }
+    const tag = d.image_updated_at || "";
+    if (mediaUrls[d.id] && mediaTags[d.id] === tag) { el.src = mediaUrls[d.id]; return; }
+    mediaTags[d.id] = tag; delete mediaUrls[d.id];
     try { const b = await api("/admin/media?id=" + encodeURIComponent(d.id), null, true); mediaUrls[d.id] = URL.createObjectURL(b);
       if (d.media === "video") { const v = document.createElement("video"); v.src = mediaUrls[d.id]; v.controls = true; v.muted = true; v.style.cssText = el.style.cssText; el.replaceWith(v); }
       else el.src = mediaUrls[d.id]; } catch { el.alt = "нет превью"; }
@@ -45,7 +47,23 @@
       (open ? '<div class="po-edit" style="display:none;margin-top:8px"><textarea rows="10" style="width:100%">' + esc(d.text) + '</textarea><div style="font-size:12px;color:var(--muted)"><span class="po-cnt"></span>/1024 · картинка остаётся прежней</div></div>' : "") +
       '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">' +
       (open ? '<button class="btn btn-sm" data-act="edit">✏️ Править текст</button><button class="btn btn-sm" data-act="save" style="display:none">💾 Сохранить</button><button class="btn btn-ghost btn-sm" data-act="redo">🔄 Переделать</button><button class="btn btn-sm" data-act="pub">✅ Опубликовать</button><button class="btn btn-ghost btn-sm" data-act="cancel">❌ Отменить</button>' : "") +
-      '</div></div></div>';
+      '</div>' +
+      (open ? '<div class="po-imgbox" style="flex:1 1 100%;border-top:1px solid rgba(0,0,0,.08);padding-top:10px;margin-top:4px">' +
+        '<button class="btn btn-ghost btn-sm" data-act="img">🖼 Картинка</button>' +
+        (d.image_busy ? ' <span style="font-size:13px;color:var(--muted)">⏳ Картинка обновляется…</span>' : "") +
+        (d.image_error ? ' <span style="font-size:13px;color:#a33">Ошибка: ' + esc(d.image_error) + '</span>' : "") +
+        '<div class="po-imged" style="display:none;margin-top:10px"><div style="display:flex;gap:18px;flex-wrap:wrap">' +
+        '<div><canvas class="po-canvas" width="1080" height="1350" style="width:270px;aspect-ratio:4/5;border-radius:12px;background:#eee"></canvas><div style="font-size:12px;color:var(--muted);text-align:center">Предпросмотр</div></div>' +
+        '<div style="flex:1 1 300px;min-width:260px">' +
+        '<label>Надпись на фирменной карточке</label><textarea class="po-quote" rows="3" maxlength="200" placeholder="Введите надпись или оставьте как есть">' + esc(d.quote || "") + '</textarea>' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 14px"><button class="btn btn-sm" data-act="quote">💾 Сохранить надпись</button></div>' +
+        '<label>Своё фото вместо картинки</label><input type="file" class="po-photo" accept="image/*">' +
+        '<label style="font-weight:400;display:block;margin:6px 0"><input type="checkbox" class="po-sign"> Добавить подпись «Марьям Микаелян»</label>' +
+        '<button class="btn btn-sm" data-act="photo">📷 Поставить это фото</button>' +
+        '<hr style="border:0;border-top:1px solid #eee;margin:14px 0"><button class="btn btn-ghost btn-sm" data-act="redraw">🎨 Перерисовать картинку</button>' +
+        '<p style="font-size:12px;color:var(--muted);margin-top:6px">Текст поста не меняется.' + (d.media === "video" ? " Это видео-черновик: видео будет пересобрано с той же музыкой." : "") + '</p>' +
+        '<div class="po-imgmsg" style="font-size:13px;margin-top:6px"></div></div></div></div>' : "") +
+      '</div></div>';
   }
 
   function render() {
@@ -84,6 +102,51 @@
       const b = e.target.closest("button[data-act]"); if (!b) return;
       const cardEl = b.closest(".po-card"), id = cardEl.dataset.id, act = b.dataset.act;
       const ed = cardEl.querySelector(".po-edit"), ta = ed && ed.querySelector("textarea");
+      const d = drafts.find((x) => x.id === id) || {};
+      const ibox = cardEl.querySelector(".po-imged"), cv = cardEl.querySelector(".po-canvas");
+      const imsg = (t, bad) => { const m = cardEl.querySelector(".po-imgmsg"); if (m) { m.textContent = t; m.style.color = bad ? "#a33" : "#2a7a4b"; } };
+      if (act === "img") {
+        const show = ibox.style.display === "none"; ibox.style.display = show ? "" : "none";
+        if (show) {
+          const q = cardEl.querySelector(".po-quote");
+          if (!q.value && window.MMCard) q.value = MMCard.pickQuote(d.text || "");
+          try { await MMCard.drawCard(cv, d.text, d.id, d.quote || ""); } catch (e) {}
+          q.oninput = () => MMCard.drawCard(cv, d.text, d.id, q.value || " ");
+          const ph = cardEl.querySelector(".po-photo"), sg = cardEl.querySelector(".po-sign");
+          const prevPhoto = async () => { if (ph.files[0]) await MMCard.drawPhoto(cv, ph.files[0], sg.checked); };
+          ph.onchange = prevPhoto; sg.onchange = prevPhoto;
+        }
+        return;
+      }
+      if (act === "quote" || act === "photo") {
+        try {
+          b.disabled = true;
+          let blob;
+          if (act === "quote") {
+            const q = cardEl.querySelector(".po-quote").value.trim();
+            if (q.length < 3) { imsg("Надпись слишком короткая.", true); return; }
+            await MMCard.drawCard(cv, d.text, d.id, q);
+            blob = MMCard.toB64(cv);
+            imsg("Сохраняю…");
+            await api("/admin/image", { id, action: "quote", quote: q, image_b64: blob, rendered: true });
+          } else {
+            const ph = cardEl.querySelector(".po-photo");
+            if (!ph.files[0]) { imsg("Выберите фото.", true); return; }
+            await MMCard.drawPhoto(cv, ph.files[0], cardEl.querySelector(".po-sign").checked);
+            imsg("Сохраняю…");
+            await api("/admin/image", { id, action: "photo", image_b64: MMCard.toB64(cv), signature: false, rendered: true });
+          }
+          imsg("✅ Отправлено. Картинка обновится у всех проверяющих через 1–2 минуты.");
+          setTimeout(() => refresh(true), 60000);
+        } catch (e) { imsg(e.message, true); } finally { b.disabled = false; }
+        return;
+      }
+      if (act === "redraw") {
+        if (!confirm("Перерисовать картинку? Текст поста останется прежним.")) return;
+        try { b.disabled = true; await api("/admin/image", { id, action: "redraw" }); imsg("🎨 Перерисовываю — новая картинка появится через 1–3 минуты."); setTimeout(() => refresh(true), 90000); }
+        catch (e) { imsg(e.message, true); } finally { b.disabled = false; }
+        return;
+      }
       if (act === "edit") { ed.style.display = ""; b.style.display = "none"; cardEl.querySelector('[data-act="save"]').style.display = ""; cardEl.querySelector(".po-cnt").textContent = ta.value.length; ta.oninput = () => cardEl.querySelector(".po-cnt").textContent = ta.value.length; ta.focus(); return; }
       try {
         b.disabled = true;

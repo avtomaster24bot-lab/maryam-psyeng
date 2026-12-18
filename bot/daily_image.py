@@ -196,7 +196,7 @@ def gradient():
     return Image.alpha_composite(img.convert("RGBA"), glow)
 
 
-def card(text, seed=None):
+def card(text, seed=None, quote=None):
     rnd = random.Random(seed)
     img = gradient()
     d = ImageDraw.Draw(img)
@@ -215,7 +215,7 @@ def card(text, seed=None):
         logo = Image.open(LOGO).convert("RGBA").resize((190, 190), Image.LANCZOS)
         img.alpha_composite(logo, (int((W - 190) / 2), 120))
 
-    quote = pick_quote(text)
+    quote = quote or pick_quote(text)
     size = 92
     while True:
         f = font("CormorantGaramond-Italic.ttf", size, 500)
@@ -245,7 +245,7 @@ def card(text, seed=None):
     return img.convert("RGB")
 
 
-def make_image(topic, text, out_path, force_card=False, day=""):
+def make_image(topic, text, out_path, force_card=False, day="", quote=None):
     """Создаёт картинку (AI или карточку) и сохраняет JPEG. Возвращает (вид, модель)."""
     kind, model = "card", ""
     img = None
@@ -257,8 +257,26 @@ def make_image(topic, text, out_path, force_card=False, day=""):
         except Exception as e:
             print("AI-картинка недоступна:", e, "— рисую фирменную карточку.")
     if img is None:
-        img = card(text, seed=day or topic)
+        img = card(text, seed=day or topic, quote=quote)
     img = add_signature(img)
     Path(out_path).parent.mkdir(parents=True, exist_ok=True)
     img.save(out_path, "JPEG", quality=90, optimize=True, progressive=True)
     return kind, model
+
+
+def render_preview_card(text, out_path, seed=None, quote=None):
+    """Фирменная карточка с подписью — ровно то, что уходит в черновик."""
+    img = add_signature(card(text, seed=seed, quote=quote))
+    Path(out_path).parent.mkdir(parents=True, exist_ok=True)
+    img.save(out_path, "JPEG", quality=90, optimize=True, progressive=True)
+    return out_path
+
+
+def photo_image(src_path, out_path, signature=False):
+    """Своё фото: обрезка до 4:5, по желанию — подпись «Марьям Микаелян»."""
+    img = fit_4x5(ImageOps.exif_transpose(Image.open(src_path)).convert("RGB"))
+    if signature:
+        img = add_signature(img)
+    Path(out_path).parent.mkdir(parents=True, exist_ok=True)
+    img.save(out_path, "JPEG", quality=90, optimize=True, progressive=True)
+    return out_path
