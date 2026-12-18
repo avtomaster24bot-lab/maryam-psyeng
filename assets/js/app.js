@@ -4,6 +4,7 @@ window.App = (function () {
   const $ = (s) => document.querySelector(s);
   document.getElementById("yr").textContent = new Date().getFullYear();
   if (C.contacts.maxUrl) $("#maxLink").href = C.contacts.maxUrl; else $("#maxLink").remove();
+  if ($("#ytLink")) { if (C.contacts.youtubeUrl) $("#ytLink").href = C.contacts.youtubeUrl; else $("#ytLink").remove(); }
 
   /* темы */
   $("#topics").innerHTML = C.topics.map((t) => '<div class="card topic"><div class="row" style="align-items:center"><span class="ico" style="flex:0;margin:0">' + t.icon + '</span><span class="lock">🔒 по ключу</span></div><h3>' + esc(t.title) + '</h3><p>' + esc(t.text) + '</p></div>').join("");

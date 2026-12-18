@@ -108,12 +108,19 @@ async function sendStoredDraft(env, d, chat_id) {
   fd.append("chat_id", String(chat_id));
   fd.append("caption", d.text);
   fd.append("reply_markup", JSON.stringify(buttons(d.id)));
-  fd.append("photo", new Blob([img], { type: "image/jpeg" }), "post.jpg");
-  const res = await tg(env, "sendPhoto", fd, true);
+  const isVideo = d.media === "video";
+  if (isVideo) {
+    fd.append("video", new Blob([img], { type: "video/mp4" }), "post.mp4");
+    fd.append("supports_streaming", "true");
+  } else {
+    fd.append("photo", new Blob([img], { type: "image/jpeg" }), "post.jpg");
+  }
+  const res = await tg(env, isVideo ? "sendVideo" : "sendPhoto", fd, true);
   if (res.ok) {
     d.messages = d.messages || [];
     d.messages.push({ chat_id: String(chat_id), message_id: res.result.message_id });
     if (res.result.photo) d.file_id = res.result.photo[res.result.photo.length - 1].file_id;
+    if (res.result.video) d.file_id = res.result.video.file_id;
     d.status = "pending";
     d.sent_at = new Date().toISOString();
     return true;
@@ -122,9 +129,9 @@ async function sendStoredDraft(env, d, chat_id) {
 }
 
 async function sendDraftTo(env, d, chat_id) {
-  const res = await tg(env, "sendPhoto", {
-    chat_id, photo: d.file_id, caption: d.text, reply_markup: buttons(d.id),
-  });
+  const res = d.media === "video"
+    ? await tg(env, "sendVideo", { chat_id, video: d.file_id, caption: d.text, supports_streaming: true, reply_markup: buttons(d.id) })
+    : await tg(env, "sendPhoto", { chat_id, photo: d.file_id, caption: d.text, reply_markup: buttons(d.id) });
   if (res.ok) {
     d.messages = d.messages || [];
     d.messages.push({ chat_id: String(chat_id), message_id: res.result.message_id });
@@ -157,7 +164,10 @@ async function onCallback(env, cq) {
     d.status = "publishing";
     await kvPut(env, "draft:" + id, d);
     const channel = env.CHANNEL || "@Maryam_PsyEng";
-    const res = await tg(env, "sendPhoto", { chat_id: channel, photo: d.file_id, caption: d.text });
+    const isVideo = d.media === "video";
+    const res = isVideo
+      ? await tg(env, "sendVideo", { chat_id: channel, video: d.file_id, caption: d.text, supports_streaming: true })
+      : await tg(env, "sendPhoto", { chat_id: channel, photo: d.file_id, caption: d.text });
     if (!res.ok) {
       d.status = "pending";
       await kvPut(env, "draft:" + id, d);
@@ -176,6 +186,7 @@ async function onCallback(env, cq) {
     hist.push({
       date: d.day, at: d.published_at, source: d.source, model: d.model || "", pool_id: d.pool_id || null,
       topic: d.topic, message_id: mid, link: d.link, image: d.image || "", text: d.text, draft_id: d.id,
+      media: d.media || "photo", track: d.track || null,
     });
     await kvPut(env, "history:published", hist);
     await editDraftCaption(env, d, "✅ Опубликовано: " + d.link);
@@ -202,7 +213,7 @@ async function onCallback(env, cq) {
     if (await kvGet(env, "published:" + d.day)) { await answer("Сегодня пост уже опубликован."); return; }
     d.status = "redo_requested";
     await kvPut(env, "draft:" + id, d);
-    const r = await dispatchWorkflow(env, { mode: "redo", draft_id: id });
+    const r = await dispatchWorkflow(env, { mode: "redo", draft_id: id, format: d.media === "video" ? "video" : "photo" });
     if (!r.ok) {
       d.status = "pending";
       await kvPut(env, "draft:" + id, d);
@@ -276,6 +287,7 @@ async function jobApi(req, env, url) {
       id, day: body.day, text: String(body.text).slice(0, 1024), topic: body.topic || "",
       source: body.source || "", model: body.model || "", pool_id: body.pool_id || null, image: body.image || "",
       status: "created", messages: [], created_at: new Date().toISOString(), replaces: body.replaces || null,
+      media: body.media === "video" ? "video" : "photo", track: body.track || null,
     };
     await kvPut(env, "draft:" + id, d);
     return json({ ok: true });

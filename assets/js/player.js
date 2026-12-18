@@ -3,7 +3,7 @@
 window.MMPlayer = (function () {
   function embed(src) {
     if (!src) return null; let m;
-    if ((m = src.match(/(?:youtube\.com\/(?:watch\?v=|live\/|shorts\/)|youtu\.be\/)([\w-]{11})/))) return { kind: "iframe", url: "https://www.youtube.com/embed/" + m[1] + "?rel=0&modestbranding=1" };
+    if ((m = src.match(/(?:youtube(?:-nocookie)?\.com\/(?:watch\?(?:[^#]*&)?v=|live\/|shorts\/|embed\/|v\/)|youtu\.be\/)([\w-]{11})/))) return { kind: "iframe", url: "https://www.youtube-nocookie.com/embed/" + m[1] + "?rel=0&modestbranding=1", youtube: true };
     if ((m = src.match(/vk\.com\/video(-?\d+)_(\d+)/))) return { kind: "iframe", url: "https://vk.com/video_ext.php?oid=" + m[1] + "&id=" + m[2] + "&hd=2" };
     if ((m = src.match(/rutube\.ru\/video\/([\w]+)/))) return { kind: "iframe", url: "https://rutube.ru/play/embed/" + m[1] };
     if ((m = src.match(/kinescope\.io\/(?:embed\/)?([\w]+)/))) return { kind: "iframe", url: "https://kinescope.io/embed/" + m[1] };

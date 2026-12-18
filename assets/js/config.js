@@ -13,6 +13,7 @@ window.SITE_CONFIG = {
     // Личка Марьям для записи и оплаты (указана в описании канала)
     telegramUser: "Maryam_psy_eng",
     channelUrl: "https://t.me/Maryam_PsyEng",
+    youtubeUrl: "https://youtube.com/@03mariam", // YouTube-канал Марьям (эфиры «по ссылке»)
     maxUrl: "https://max.ru/join/T8BdO_lsTfHudSTf7XhhUEtXpmnWlFmAwLzrEiY6wvE", // клон канала в МАКС (из закрепа)
     instagramUrl: "",           // ЗАПОЛНИТЬ при наличии
     giftUrl: "",                // ЗАПОЛНИТЬ: ссылка на «Подаркотеку» (бесплатные медитации/практики)

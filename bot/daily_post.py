@@ -18,6 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import daily_image  # noqa: E402
+import daily_video  # noqa: E402
 from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -295,9 +296,10 @@ def job(path, body=None, params=None):
         return json.loads(r.read().decode())
 
 
-def send_draft(token, chat, photo_path, caption, draft_id):
+def send_draft(token, chat, photo_path, caption, draft_id, media="photo"):
     import uuid
     boundary = "----maryam" + uuid.uuid4().hex
+    field, fname, ctype, method = ("video", "post.mp4", "video/mp4", "sendVideo") if media == "video"         else ("photo", "post.jpg", "image/jpeg", "sendPhoto")
     markup = json.dumps({"inline_keyboard": [[
         {"text": "✅ Опубликовать", "callback_data": "pub:" + draft_id},
         {"text": "🔄 Переделать", "callback_data": "redo:" + draft_id},
@@ -307,12 +309,15 @@ def send_draft(token, chat, photo_path, caption, draft_id):
     for k, v in (("chat_id", str(chat)), ("caption", caption), ("reply_markup", markup)):
         parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
     data = Path(photo_path).read_bytes()
-    parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="photo"; filename="post.jpg"\r\nContent-Type: image/jpeg\r\n\r\n'.encode() + data + b"\r\n")
+    parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{field}"; filename="{fname}"\r\nContent-Type: {ctype}\r\n\r\n'.encode() + data + b"\r\n")
+    if media == "video":
+        for k, v in (("supports_streaming", "true"), ("width", "720"), ("height", "1280"), ("duration", "20")):
+            parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
     parts.append(f"--{boundary}--\r\n".encode())
-    req = urllib.request.Request(f"https://api.telegram.org/bot{token}/sendPhoto", data=b"".join(parts),
+    req = urllib.request.Request(f"https://api.telegram.org/bot{token}/{method}", data=b"".join(parts),
                                  headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
     try:
-        with urllib.request.urlopen(req, timeout=90) as r:
+        with urllib.request.urlopen(req, timeout=180) as r:
             return json.loads(r.read().decode())
     except urllib.error.HTTPError as e:
         return json.loads(e.read().decode())
@@ -368,6 +373,7 @@ def main():
     history = merged_history(repo_hist, (state or {}).get("history"))
 
     replaces, avoid = None, []
+    fmt = arg_value("--format", os.getenv("DRAFT_FORMAT", "auto")) or "auto"
     if not DRY:
         if state.get("published_today") and not FORCE:
             print(f"Сегодня ({day}) пост уже опубликован ({state['published_today']}) — новый черновик не нужен.")
@@ -380,6 +386,8 @@ def main():
             if old.get("status") not in ("redo_requested", "pending"):
                 print("Черновик", redo_id, "в статусе", old.get("status"), "— переделка не нужна."); return 0
             day = old.get("day", day)
+            if fmt not in ("photo", "video"):
+                fmt = old.get("media") or "photo"   # замена сохраняет тип: фото или видео
             replaces = redo_id
             avoid = [old.get("text", "")]
             history = history + [{"topic": old.get("topic", ""), "text": old.get("text", ""), "pool_id": old.get("pool_id")}]
@@ -394,11 +402,23 @@ def main():
     print(f"Источник: {g['source']}{' (' + g['model'] + ')' if g['model'] else ''}; тема: {topic}; символов: {len(text)}")
     print("-----"); print(text); print("-----")
 
+    if fmt not in ("photo", "video"):
+        from datetime import date
+        fmt = "video" if date.fromisoformat(day).weekday() == 6 else "photo"   # воскресенье — видео
+    print("Формат черновика:", "видео (воскресный пост)" if fmt == "video" else "фото")
+
     out_dir = Path(os.getenv("DAILY_OUT_DIR", "/tmp/maryam-daily"))
     draft_id = day.replace("-", "") + "-" + secrets.token_hex(3)
     photo = out_dir / f"{draft_id}.jpg"
     img_kind, img_model = daily_image.make_image(topic, text, photo, force_card=FORCE_CARD, day=draft_id)
     print(f"Картинка: {'AI (' + img_model + ')' if img_kind == 'ai' else 'фирменная карточка'} → {photo}")
+    media_path, track = photo, None
+    if fmt == "video":
+        track = daily_video.pick_track(history).name
+        media_path = out_dir / f"{draft_id}.mp4"
+        daily_video.make_video(photo, daily_video.MUSIC / track, media_path)
+        info = daily_video.probe(media_path)
+        print(f"Видео: {media_path} · музыка {track} · {info['format']['duration']} с · {int(info['format']['size']) // 1024} КБ")
     if DRY:
         print("[dry-run] Черновик никому не отправлен, в канал ничего не опубликовано.")
         return 0
@@ -407,18 +427,21 @@ def main():
     if not token:
         print("TELEGRAM_BOT_TOKEN не задан."); return 1
     job("/job/draft", {"id": draft_id, "day": day, "text": text, "topic": topic, "source": g["source"],
-                       "model": g["model"], "pool_id": g["pool_id"], "image": img_kind, "replaces": replaces})
+                       "model": g["model"], "pool_id": g["pool_id"], "image": img_kind, "replaces": replaces,
+                       "media": fmt, "track": track})
 
     reviewers = state.get("reviewers") or []
     messages, file_id = [], None
     caption = text
     for rv in reviewers:
-        res = send_draft(token, rv["chat_id"], photo, caption, draft_id)
+        res = send_draft(token, rv["chat_id"], media_path, caption, draft_id, media=fmt)
         if res.get("ok"):
             m = res["result"]
             messages.append({"chat_id": str(rv["chat_id"]), "message_id": m["message_id"]})
             if m.get("photo"):
                 file_id = m["photo"][-1]["file_id"]
+            elif m.get("video"):
+                file_id = m["video"]["file_id"]
             print(f"📨 черновик {draft_id} отправлен проверяющему @{rv.get('username') or rv['chat_id']}")
         else:
             print("Не удалось отправить черновик:", res.get("description"))
@@ -426,7 +449,8 @@ def main():
     body = {"id": draft_id, "file_id": file_id, "messages": messages,
             "status": "pending" if messages else "waiting_reviewer"}
     if not messages:
-        body["image_b64"] = base64.b64encode(photo.read_bytes()).decode()
+        body["image_b64"] = base64.b64encode(media_path.read_bytes()).decode()
+        body["media"] = fmt
         print("Проверяющий ещё не нажимал /start у бота — черновик сохранён и будет отправлен после его /start.")
     job("/job/sent", body)
     print("Готово. В канал ничего не публиковалось.")
