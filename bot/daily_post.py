@@ -453,6 +453,102 @@ def with_drafts(history, state):
     return out
 
 
+
+BT = chr(96) * 3
+
+
+def today_moscow():
+    return datetime.now(ZoneInfo("Europe/Moscow")).date().isoformat()
+
+
+def planned_quote_today():
+    """Цитата из плана на сегодня (дата по Москве: ежедневный запуск в 06:00 МСК)."""
+    if not os.getenv("JOB_SECRET"):
+        return None
+    try:
+        it = job("/job/quotes-today", params={"date": today_moscow()}).get("item")
+        return it if it and it.get("quote") else None
+    except Exception as e:
+        print("План цитат недоступен:", e, "— обычная генерация.")
+        return None
+
+
+def mark_quote_used(item, draft_id=""):
+    if not item or DRY or not os.getenv("JOB_SECRET"):
+        return
+    try:
+        job("/job/quotes-used", {"id": item.get("id"), "status": "used", "draft_id": draft_id})
+        print("Цитата плана отмечена использованной:", item.get("date"))
+    except Exception as e:
+        print("Не удалось отметить цитату:", e)
+
+
+def gemini_around_quote(quote, theme, history):
+    """Пост, раскрывающий заданную цитату. Возвращает (model, topic, text)."""
+    key = os.getenv("GEMINI_API_KEY", "")
+    if not key:
+        raise RuntimeError("GEMINI_API_KEY не задан")
+    prev = "\n".join(f"- {h.get('topic','')}" for h in history[-10:]) or "—"
+    prompt = f"""Ты пишешь пост для Telegram-канала от лица Марьям Микаелян — «Психолог · Энергопрактик · Ясновидящая».
+Главная мысль поста — эта цитата: «{quote}».
+Тема: {theme or "по смыслу цитаты"}.
+
+Требования:
+- Только русский язык, тёплый, но собранный и ясный тон — «мягко и уверенно».
+- Первая строка — короткий заголовок (2–6 слов) в тегах <b> и </b>.
+- Включи саму цитату в текст дословно, отдельной строкой в тегах <i>…</i>.
+- Раскрой мысль цитаты: наблюдение, мягкая практика или вопрос к читателям.
+- НИКОГДА не используй «мои любимые», «любимые мои», «дорогие мои», «мои хорошие», «мои дорогие».
+- Без markdown, без подписи в конце текста, без медицинских обещаний, без упоминания других авторов.
+- Длина строго от 650 до 950 символов.
+- Полностью оригинальный текст.
+Недавние темы (не повторяй их):
+{prev}
+
+Верни строго JSON: {{"topic": "тема", "text": "текст поста"}}"""
+    last = ""
+    for model in ("gemini-2.5-flash", "gemini-flash-latest", "gemini-2.5-flash-lite"):
+        try:
+            req = urllib.request.Request(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                data=json.dumps({"contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                                 "generationConfig": {"temperature": 0.8, "responseMimeType": "application/json"}}).encode(),
+                headers={"Content-Type": "application/json", "x-goog-api-key": key}, method="POST")
+            with urllib.request.urlopen(req, timeout=90) as r:
+                j = json.loads(r.read().decode())
+            raw = "".join(p.get("text", "") for p in j["candidates"][0]["content"]["parts"])
+            data = json.loads(re.sub(r"^\s*" + BT + r"(?:json)?\s*|\s*" + BT + r"\s*$", "", raw))
+            return model, str(data.get("topic") or theme or "цитата дня"), str(data["text"]).strip()
+        except Exception as e:
+            last = f"{model}: {e}"
+    raise RuntimeError(last)
+
+
+def post_for_quote(item, history):
+    quote = item["quote"].strip()
+    theme = (item.get("theme") or "").strip()
+    try:
+        model, topic, text = gemini_around_quote(quote, theme, history)
+        text = clean(text, topic)
+        if len(text) > MAX_LEN:
+            text = shorten(text)
+        if problems(text, history):
+            raise ValueError("проверка")
+        g = {"source": "gemini+quote", "model": model, "pool_id": None}
+    except Exception as e:
+        print("Пост вокруг цитаты не получился:", e, "— собираю текст из цитаты.")
+        title = (theme[:1].upper() + theme[1:]) if theme else "Мысль дня"
+        text = (f"<b>{title}</b>\n\n<i>{quote}</i>\n\n"
+                "Остановитесь на минуту и прислушайтесь к себе. Что откликается в этих словах именно сегодня?\n\n"
+                "Сделайте медленный вдох и спокойный выдох. Позвольте себе быть бережными к себе — мягко и уверенно.")
+        topic = theme or "цитата дня"
+        g = {"source": "quote-plan", "model": "", "pool_id": None}
+    if quote.lower() not in strip_html(text).lower():
+        lines = text.split("\n", 1)
+        text = lines[0] + "\n\n<i>" + quote + "</i>\n" + (lines[1] if len(lines) > 1 else "")
+    text = fit_caption(apply_style(text, topic))
+    return g, topic, text
+
 def generate(history, avoid_texts=()):
     theme = choose_theme(history)
     source, model, pool_id, topic, text = "gemini", "", None, theme, ""
@@ -512,7 +608,11 @@ def create_post(req_id):
     fmt = rq.get("format") if rq.get("format") in ("photo", "video") else "photo"
     delivery = rq.get("delivery") or "review"
 
-    if rq.get("text"):
+    plan_quote = None
+    if rq.get("quote"):
+        plan_quote = {"id": rq.get("quote_id") or "", "quote": rq["quote"], "theme": rq.get("topic") or "", "date": ""}
+        g, topic, text = post_for_quote(plan_quote, history)
+    elif rq.get("text"):
         text = fit_caption(rq["text"])
         topic = rq.get("topic") or "свой текст"
         g = {"source": "manual", "model": "", "pool_id": None}
@@ -543,7 +643,8 @@ def create_post(req_id):
     if rq.get("image_b64"):
         img_kind, img_model = custom_image(rq["image_b64"], photo)
     else:
-        img_kind, img_model = daily_image.make_image(topic, text, photo, force_card=FORCE_CARD, day=draft_id)
+        img_kind, img_model = daily_image.make_image(topic, text, photo, force_card=FORCE_CARD or bool(plan_quote), day=draft_id,
+                                                     quote=plan_quote["quote"] if plan_quote else None)
     print("Картинка:", img_kind)
     media_path, track = photo, None
     if fmt == "video":
@@ -576,6 +677,8 @@ def create_post(req_id):
         body["image_b64"] = base64.b64encode(media_path.read_bytes()).decode()
         body["media"] = fmt
     job("/job/sent", body)
+    if plan_quote and plan_quote.get("id"):
+        mark_quote_used(plan_quote, draft_id)
     if delivery in ("now", "schedule"):
         res = job("/job/publish", {"id": draft_id, "delivery": delivery, "publish_at": rq.get("publish_at") or ""})
         print("Публикация:", res)
@@ -709,8 +812,13 @@ def main():
     elif any(h.get("date") == day for h in repo_hist):
         print(f"(dry-run) Сегодня ({day}) пост уже был опубликован — тема не повторится.")
 
-    g = generate(history, avoid)
-    text, topic = g["text"], g["topic"]
+    plan_quote = planned_quote_today() if mode == "daily" else None
+    if plan_quote:
+        print("В плане цитат на", today_moscow(), "есть цитата:", plan_quote["quote"])
+        g, topic, text = post_for_quote(plan_quote, history)
+    else:
+        g = generate(history, avoid)
+        text, topic = g["text"], g["topic"]
     print(f"Источник: {g['source']}{' (' + g['model'] + ')' if g['model'] else ''}; тема: {topic}; символов: {len(text)}")
     print("-----"); print(text); print("-----")
 
@@ -722,7 +830,8 @@ def main():
     out_dir = Path(os.getenv("DAILY_OUT_DIR", "/tmp/maryam-daily"))
     draft_id = day.replace("-", "") + "-" + secrets.token_hex(3)
     photo = out_dir / f"{draft_id}.jpg"
-    img_kind, img_model = daily_image.make_image(topic, text, photo, force_card=FORCE_CARD, day=draft_id)
+    img_kind, img_model = daily_image.make_image(topic, text, photo, force_card=FORCE_CARD or bool(plan_quote), day=draft_id,
+                                                 quote=plan_quote["quote"] if plan_quote else None)
     print(f"Картинка: {'AI (' + img_model + ')' if img_kind == 'ai' else 'фирменная карточка'} → {photo}")
     media_path, track = photo, None
     if fmt == "video":
@@ -765,6 +874,7 @@ def main():
         body["media"] = fmt
         print("Проверяющий ещё не нажимал /start у бота — черновик сохранён и будет отправлен после его /start.")
     job("/job/sent", body)
+    mark_quote_used(plan_quote, draft_id)
     print("Готово. В канал ничего не публиковалось.")
     return 0
 

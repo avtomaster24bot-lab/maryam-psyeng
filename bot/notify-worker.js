@@ -343,6 +343,24 @@ async function jobApi(req, env, url) {
   const body = req.method === "POST" ? await req.json().catch(() => ({})) : {};
   const path = url.pathname;
 
+  // План цитат: ежедневный пост читает цитату на сегодня и отмечает её использованной.
+  if (path === "/job/quotes-today") {
+    const day = url.searchParams.get("date") || new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10);
+    const s = await quotesState(env);
+    const it = (s.items || []).find((x) => x.date === day && x.status === "planned");
+    return json({ ok: true, date: day, item: it || null });
+  }
+  if (path === "/job/quotes-used" && req.method === "POST") {
+    const s = await quotesState(env);
+    const it = (s.items || []).find((x) => x.id === String(body.id || ""));
+    if (!it) return json({ ok: false, error: "not found" }, 404);
+    it.status = ["planned", "used", "skipped"].includes(body.status) ? body.status : "used";
+    if (body.draft_id) it.draft_id = String(body.draft_id).slice(0, 60);
+    s.updatedAt = new Date().toISOString();
+    await kvPut(env, QUOTES_KV, s);
+    return json({ ok: true, item: it });
+  }
+
   if (path === "/job/state") {
     const day = url.searchParams.get("day") || "";
     const draftId = url.searchParams.get("draft_id") || "";
@@ -855,6 +873,10 @@ async function adminApi(req, env, url) {
   if (path === "/admin/auth-status") return json({ ok: true, master_synced: !!st.master, recovery_count: (st.recovery || []).length }, 200, cors);
   const body = req.method === "POST" ? await req.json().catch(() => ({})) : {};
 
+  if (path === "/admin/quotes" || path.startsWith("/admin/quotes/")) {
+    const qr = await quotesApi(env, path, req, body, cors);
+    if (qr) return qr;
+  }
   if (path === "/admin/drafts") {
     const drafts = await listDrafts(env);
     const known = {};
@@ -1374,4 +1396,94 @@ async function handlePricesCommand(env, msg) {
   if (!isReviewer(env, msg.from)) { await tg(env, "sendMessage", { chat_id: msg.chat.id, text: "Эта команда доступна только Марьям и администратору." }); return true; }
   await tg(env, "sendMessage", { chat_id: msg.chat.id, text: await pricesText(env), reply_markup: priceButtons() });
   return true;
+}
+
+/* ================= План цитат на месяц ================= */
+const QUOTES_KV = "quotes_plan";
+
+function cleanQuoteItem(x, i) {
+  const st = ["planned", "used", "skipped"].includes(x && x.status) ? x.status : "planned";
+  return {
+    id: String((x && x.id) || ("q" + Date.now().toString(36) + i)).slice(0, 40),
+    date: /^\d{4}-\d{2}-\d{2}$/.test(String((x && x.date) || "")) ? x.date : "",
+    theme: String((x && x.theme) || "").trim().slice(0, 120),
+    quote: String((x && x.quote) || "").replace(/\s+/g, " ").trim().slice(0, 300),
+    status: st,
+  };
+}
+
+async function quotesState(env) {
+  return (await kvGet(env, QUOTES_KV)) || { items: [], updatedAt: null };
+}
+
+function quoteStyleOk(q) {
+  const n = String(q || "").trim().split(/\s+/).filter(Boolean).length;
+  const low = String(q || "").toLowerCase();
+  return n >= 6 && n <= 26 && !/(любимые мои|мои любимые|дорогие мои|мои дорогие|мои хорошие)/.test(low) && !/степанов/.test(low);
+}
+
+async function generateQuotes(env, body) {
+  const mode = body.mode === "month" ? "month" : "one";
+  const existing = (Array.isArray(body.existingQuotes) ? body.existingQuotes : []).map((q) => String(q).slice(0, 200)).slice(-80);
+  const style = "Голос — Марьям Микаелян, «Психолог · Энергопрактик · Ясновидящая». Тон тёплый, собранный, «мягко и уверенно». " +
+    "Цитаты на русском, 100% оригинальные, 8–22 слова, ясные и образные, подходят для карточки 1080×1350. " +
+    "Никогда не используй обращения «любимые мои», «мои любимые», «дорогие мои», «мои хорошие». Не копируй чужих авторов. Без эмодзи, без подписи, без кавычек по краям.";
+  if (mode === "one") {
+    const theme = String(body.theme || "").trim().slice(0, 120);
+    const prompt = style + "\n" + (theme ? "Тема: " + theme + ".\n" : "Тема — любая из: спокойствие, внутренние границы, самоценность, тело и энергия, ясность, отношения, доверие, принятие себя.\n") +
+      "Уже есть цитаты (не повторяй их мысли):\n" + (existing.map((q) => "- " + q).join("\n") || "—") +
+      "\nВерни строго JSON: {\"theme\": \"тема\", \"quote\": \"цитата\"}";
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const r = await geminiJSON(env, prompt);
+      const q = String(r.quote || "").replace(/^[«"]|[»"]$/g, "").trim();
+      if (quoteStyleOk(q)) return { theme: String(r.theme || theme || "").slice(0, 120), quote: q };
+    }
+    throw new Error("Не удалось получить подходящую цитату");
+  }
+  const start = /^\d{4}-\d{2}-\d{2}$/.test(String(body.startDate || "")) ? body.startDate : new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10);
+  const prompt = style + "\nСоставь план из 30 разных цитат на 30 дней подряд. Темы чередуй: психология, внутренние границы, самоценность, тело и энергия, ясность, отношения, доверие, спокойствие, принятие себя, опора внутри.\n" +
+    "Уже есть цитаты (не повторяй их мысли):\n" + (existing.map((q) => "- " + q).join("\n") || "—") +
+    "\nВерни строго JSON: {\"items\": [{\"theme\": \"тема\", \"quote\": \"цитата\"}, ...]} — ровно 30 элементов.";
+  const r = await geminiJSON(env, prompt);
+  const list = (Array.isArray(r.items) ? r.items : []).filter((x) => x && quoteStyleOk(x.quote)).slice(0, 30);
+  if (list.length < 20) throw new Error("Gemini вернул слишком мало подходящих цитат");
+  const d0 = new Date(start + "T00:00:00Z");
+  const items = list.map((x, i) => ({
+    id: "q" + Date.now().toString(36) + i,
+    date: new Date(d0.getTime() + i * 864e5).toISOString().slice(0, 10),
+    theme: String(x.theme || "").slice(0, 120),
+    quote: String(x.quote).replace(/^[«"]|[»"]$/g, "").trim(),
+    status: "planned",
+  }));
+  return { items, startDate: start };
+}
+
+async function quotesApi(env, path, req, body, cors) {
+  if (path === "/admin/quotes" && req.method === "GET") {
+    const s = await quotesState(env);
+    return json({ ok: true, items: s.items || [], updatedAt: s.updatedAt || null }, 200, cors);
+  }
+  if (path === "/admin/quotes" && req.method === "POST") {
+    if (!Array.isArray(body.items)) return json({ ok: false, error: "Нет списка цитат" }, 400, cors);
+    const items = body.items.slice(0, 400).map(cleanQuoteItem).filter((x) => x.quote);
+    const updatedAt = new Date().toISOString();
+    await kvPut(env, QUOTES_KV, { items, updatedAt });
+    return json({ ok: true, updatedAt, count: items.length }, 200, cors);
+  }
+  if (path === "/admin/quotes/generate" && req.method === "POST") {
+    try {
+      const r = await generateQuotes(env, body);
+      return json({ ok: true, ...r }, 200, cors);
+    } catch (e) {
+      return json({ ok: false, error: "Генерация не удалась: " + (e && e.message) }, 502, cors);
+    }
+  }
+  if (path === "/admin/quotes/to-draft" && req.method === "POST") {
+    const quote = String(body.quote || "").replace(/\s+/g, " ").trim().slice(0, 300);
+    if (quote.length < 5) return json({ ok: false, error: "Пустая цитата" }, 400, cors);
+    const r = await createRequest(env, { topic: String(body.theme || "").trim().slice(0, 120), text: "", delivery: "review", format: "photo",
+      quote, quote_id: String(body.id || ""), by: "admin-quotes" });
+    return json(r, r.ok ? 200 : 400, cors);
+  }
+  return null;
 }

@@ -12,7 +12,7 @@
 <main id="adm" style="display:none"><div class="wrap" style="padding-bottom:60px">
 <div id="recBanner" class="note" style="display:none;margin:18px 0 0;background:#fde9c9">🛟 <b>Вы вошли по резервному коду.</b> Задайте новый мастер-ключ (вкладка «🚀 Публикация и настройки» → «Сменить мастер-ключ»), опубликуйте изменения и сохраните новый ключ в надёжном месте. <button type="button" class="btn btn-ghost btn-sm" id="recGo" style="margin-left:8px">Задать мастер-ключ →</button></div>
 <div class="tabs" id="tabs">
-<button data-p="keys" class="on">🔑 Ключи доступа</button><button data-p="ethers">🎬 База эфиров</button><button data-p="posts">📝 Посты</button><button data-p="prices">💰 Цены</button><button data-p="plan">🗓 Контент-план</button><button data-p="gen">✍️ Генератор постов</button><button data-p="stories">📱 Stories 9:16</button><button data-p="video">🎞 Заставка и финал</button><button data-p="pub">🚀 Публикация и настройки</button></div>
+<button data-p="keys" class="on">🔑 Ключи доступа</button><button data-p="ethers">🎬 База эфиров</button><button data-p="posts">📝 Посты</button><button data-p="quotes">✨ План цитат</button><button data-p="prices">💰 Цены</button><button data-p="plan">🗓 Контент-план</button><button data-p="gen">✍️ Генератор постов</button><button data-p="stories">📱 Stories 9:16</button><button data-p="video">🎞 Заставка и финал</button><button data-p="pub">🚀 Публикация и настройки</button></div>
 <div id="dirty" class="note" style="display:none;margin-bottom:16px">⚠️ Есть неопубликованные изменения. Откройте вкладку <b>«Публикация»</b> и нажмите «Опубликовать» (или скачайте access.json).</div>
 
 <div class="pane on" id="p-keys"><div class="grid g2">
@@ -67,7 +67,8 @@
     <p id="poReviewers" style="font-size:13px;color:var(--muted)"></p>
     <div id="poFilters" class="tabs" style="margin:8px 0"><button data-f="open" class="on">Ожидают</button><button data-f="published">Опубликованные</button><button data-f="cancelled">Отменённые</button><button data-f="superseded">Заменённые</button><button data-f="all">Все</button></div>
     <div id="poMsg" style="margin:8px 0;font-size:14px"></div><div id="poList"></div></div></div>
-    <div class="pane" id="p-prices"><div class="card"><div class="row"><h3 style="margin:0">💰 Цены на сайте</h3><span id="prUpdated" style="font-size:13px;color:var(--muted)"></span></div>
+    <div class="pane" id="p-quotes"></div>
+<div class="pane" id="p-prices"><div class="card"><div class="row"><h3 style="margin:0">💰 Цены на сайте</h3><span id="prUpdated" style="font-size:13px;color:var(--muted)"></span></div>
 <p style="color:var(--muted)">Впишите цену так, как она должна выглядеть на сайте: например <b>3 500 ₽</b> или <b>15 000 ₸</b>. Пустое поле — «Цена уточняется». Изменения появляются на главной странице сразу после сохранения.</p>
 <h4 style="margin:16px 0 4px">База эфиров</h4><div id="prBase"></div>
 <h4 style="margin:18px 0 4px">Консультации</h4><div id="prConsult"></div>
@@ -135,4 +136,5 @@
 <script src="assets/js/config.js?v=1797595800"></script><script src="assets/js/common.js?v=1797595800"></script><script src="assets/js/vault.js?v=1797595800"></script><script src="assets/js/content.js?v=1797595800"></script><script src="assets/js/stories.js?v=1797595800"></script><script src="assets/js/admin-sync.js?v=20261219"></script><script src="assets/js/admin.js?v=1797595800"></script>
 <script src="assets/js/admin-card.js?v=20261219"></script><script src="assets/js/admin-posts.js?v=20261219"></script>
 <script src="assets/js/admin-prices.js?v=20261219"></script>
+<script src="assets/js/admin-quotes.js?v=20261219b"></script>
 </body></html>
