@@ -407,7 +407,7 @@ def send_draft(token, chat, photo_path, caption, draft_id, media="photo"):
         {"text": "🔄 Переделать", "callback_data": "redo:" + draft_id},
         {"text": "❌ Отменить", "callback_data": "cancel:" + draft_id},
     ], [
-        {"text": "✏️ Править", "callback_data": "edit:" + draft_id},
+        {"text": "✏️ Изменить пост", "callback_data": "edit:" + draft_id},
         {"text": "🖼 Картинка", "callback_data": "img:" + draft_id},
     ]]}, ensure_ascii=False)
     parts = []

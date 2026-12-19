@@ -70,7 +70,7 @@ function buttons(id) {
     { text: "🔄 Переделать", callback_data: "redo:" + id },
     { text: "❌ Отменить", callback_data: "cancel:" + id },
   ], [
-    { text: "✏️ Править", callback_data: "edit:" + id },
+    { text: "✏️ Изменить пост", callback_data: "edit:" + id },
     { text: "🖼 Картинка", callback_data: "img:" + id },
   ]] };
 }
@@ -310,7 +310,7 @@ async function onMessage(env, msg) {
   if (/^\/start/.test(text)) {
     const who = isReviewer(env, msg.from) ? "reviewer" : "guest";
     const greet = who === "reviewer"
-      ? "Здравствуйте! 🌿\n\nЯ бот сайта Марьям Микаелян. Сюда будут приходить:\n• заявки и записи с сайта;\n• черновики ежедневных постов с кнопками «✅ Опубликовать», «🔄 Переделать», «❌ Отменить», «✏️ Править».\nКоманды: /help\n\nВ канал ничего не уходит, пока не нажата кнопка «✅ Опубликовать». 🤍"
+      ? "Здравствуйте! 🌿\n\nЯ бот сайта Марьям Микаелян. Сюда будут приходить:\n• заявки и записи с сайта;\n• черновики ежедневных постов с кнопками «✅ Опубликовать», «🔄 Переделать», «❌ Отменить», «✏️ Изменить пост».\nКоманды: /help\n\nВ канал ничего не уходит, пока не нажата кнопка «✅ Опубликовать». 🤍"
       : "Здравствуйте! 🌿\n\nЭто бот сайта Марьям Микаелян — «Психолог · Энергопрактик · Ясновидящая». Спасибо, что заглянули!\n\nСайт: https://avtomaster24bot-lab.github.io/maryam-psyeng/";
     await tg(env, "sendMessage", { chat_id: chat.id, text: greet, disable_web_page_preview: true });
     // если проверяющий только что подключился — присылаем ожидающие черновики
@@ -931,7 +931,7 @@ const HELP = "📝 Управление постами\n\n" +
   "/new <тема> — бот сам напишет пост на эту тему и пришлёт черновик\n" +
   "/new <текст поста> — черновик с вашим текстом (если текст длиннее 200 символов или в несколько строк)\n" +
   "Пришлите фото с подписью — черновик с вашим фото и текстом\n" +
-  "✏️ Править — кнопка под черновиком: бот попросит новый текст\n" +
+  "✏️ Изменить пост — кнопка под черновиком: бот попросит новый текст\n" +
   "🖼 Картинка — кнопка под черновиком: новая надпись, своё фото или перерисовать\n" +
   "/cancel — отменить правку\n" +
   "/prices — цены на сайте (можно изменить кнопками)\n\n" +
@@ -1047,7 +1047,7 @@ async function handleCommand(env, msg) {
     const d = await kvGet(env, "draft:" + state.draft_id);
     if (!d) { await reply("Черновик не найден."); return true; }
     if (!["pending", "scheduled", "waiting_reviewer"].includes(d.status)) { await reply("Этот черновик уже нельзя править."); return true; }
-    if (text.length < 10 || text.length > 1024) { await reply("Текст должен быть от 10 до 1024 символов. Нажмите «✏️ Править» ещё раз."); return true; }
+    if (text.length < 10 || text.length > 1024) { await reply("Текст должен быть от 10 до 1024 символов. Нажмите «✏️ Изменить пост» ещё раз."); return true; }
     await applyEdit(env, d, text, msg.from.username || String(msg.from.id));
     await reply("✏️ Текст обновлён, картинка прежняя. Черновик обновлён у всех проверяющих.");
     return true;
@@ -1192,7 +1192,7 @@ async function applyAiEdit(env, chat, d, instruction) {
   await tg(env, "sendChatAction", { chat_id: chat.id, action: "typing" });
   let res;
   try { res = await geminiJSON(env, editPrompt(d, instruction)); }
-  catch (e) { await say("Не получилось обработать правку — попробуйте ещё раз чуть позже или нажмите «✏️ Править», чтобы прислать готовый текст."); return; }
+  catch (e) { await say("Не получилось обработать правку — попробуйте ещё раз чуть позже или нажмите «✏️ Изменить пост», чтобы прислать готовый текст."); return; }
 
   const before = { quote: d.quote || "", sig: d.show_signature !== false };
   let text = safeHtml(String(res.text || "")).trim();
