@@ -6,7 +6,7 @@
   const API = ((window.SITE_CONFIG && SITE_CONFIG.notifyEndpoint) || "https://maryam-notify.avtomaster24bot.workers.dev/").replace(/\/$/, "");
   const C = window.SITE_CONFIG || {};
   const SECTIONS = [["welcome", "Приветственное видео"], ["about", "О Марьям"], ["certs", "Дипломы и сертификаты"], ["requests", "С какими запросами работаю"],
-    ["path", "Путь работы"], ["base", "База эфиров"], ["plans", "Тарифы"], ["booking", "Онлайн-запись"], ["reviews", "Отзывы"]];
+    ["path", "Путь работы"], ["base", "База эфиров"], ["club", "Клуб «Здравушки»"], ["meditations", "Медитации"], ["plans", "Тарифы"], ["booking", "Онлайн-запись"], ["reviews", "Отзывы"]];
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const key = () => sessionStorage.getItem("mm_m") || "";
   let topics = [], sections = {}, autopostPaused = false, contacts = {}, updatedAt = null, loaded = false, dirty = false;

@@ -31,6 +31,7 @@
     const g = (grp) => PLANS.filter((p) => p.group === grp).map(row).join("");
     $("#prBase").innerHTML = g("base");
     $("#prConsult").innerHTML = g("consult");
+    if ($("#prClub")) $("#prClub").innerHTML = g("club");
     $("#prUpdated").textContent = updatedAt ? "Последнее сохранение: " + new Date(updatedAt).toLocaleString("ru-RU", { timeZone: "Asia/Almaty" }) + " (Алматы)" : "Цены ещё не менялись — на сайте показаны значения по умолчанию.";
   }
 

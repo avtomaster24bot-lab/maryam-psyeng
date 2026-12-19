@@ -137,7 +137,7 @@ window.App = (function () {
   const DEFAULT_TOPICS = C.topics.map((t) => ({ ...t }));
   function applySections(sec) {
     if (!sec || typeof sec !== "object") return;
-    const map = { welcome: "#welcomeVideo", about: "#about", certs: "#certs", requests: "#requests", path: "#path", base: "#base", plans: "#plans", booking: "#booking", reviews: "#reviews" };
+    const map = { welcome: "#welcomeVideo", about: "#about", certs: "#certs", requests: "#requests", path: "#path", base: "#base", club: "#club", meditations: "#meditations", plans: "#plans", booking: "#booking", reviews: "#reviews" };
     Object.keys(map).forEach((k) => {
       const off = sec[k] === false;
       document.querySelectorAll(map[k]).forEach((el) => { el.style.display = off ? "none" : ""; });
@@ -169,5 +169,71 @@ window.App = (function () {
     }).catch(() => {});
   })();
 
-  return { order, closeOrder };
+  
+  /* ---------- Клуб «ЗДРАВУШКИ»: модальное окно и вступление ---------- */
+  function clubPrice(id) { const p = C.plans.find((x) => x.id === id); return price(p ? p.price : ""); }
+  function openClub() {
+    let m = $("#clubModal");
+    if (!m) return;
+    const body = $("#clubBody");
+    const pm = clubPrice("club-month"), p3 = clubPrice("club-3m");
+    body.innerHTML =
+      '<span class="eyebrow">⛩️💞⛩️ Закрытый клуб</span>' +
+      '<h2 style="font-size:clamp(28px,4vw,40px);margin-bottom:8px">Клуб «ЗДРАВУШКИ»</h2>' +
+      '<p style="color:var(--muted);margin-top:0">Мы создали пространство, где каждый день — это бережный шаг к себе, своему здоровью и внутреннему ресурсу.</p>' +
+      '<h3 style="font-size:22px;margin:16px 0 10px">✨ Что ждёт вас в клубе</h3>' +
+      '<div style="display:grid;gap:8px;font-size:14.5px;line-height:1.5">' +
+      '<div>🌸 <b>Ежедневные утренние практики</b> — каждый будний день живые медитации для глубокой настройки ума и состояния.</div>' +
+      '<div>🛁 <b>Забота о теле и красоте</b> — 2 раза в неделю занятия по фейс-йоге напрямую с мастером телесной терапии для снятия масок напряжения и сохранения молодости.</div>' +
+      '<div>🎙 <b>Живой контакт и разборы с Марьям</b> — еженедельные эфиры с возможностью задавать вопросы и получать персональные мини-разборы.</div>' +
+      '<div>🧬 <b>Окружение равных и «взаимоопыление»</b> — безопасная среда осознанных, развивающихся людей в едином поле поддержки.</div>' +
+      '<div>📚 <b>Богатая библиотека знаний</b> — записи эфиров и практик: физическое и ментальное здоровье, психосоматика, гармония в отношениях и финансы.</div>' +
+      '<div>💬 <b>Сообщество, которое слышит</b> — живой организм клуба адаптируется под вас и ваши вопросы.</div>' +
+      '<div>👑 <b>Особые привилегии</b> — первый доступ к новым продуктам и закрытые условия и акции на все проекты Марьям.</div>' +
+      '</div>' +
+      '<div style="background:#F6F0F7;border-radius:16px;padding:16px 18px;margin:18px 0">' +
+      '<b style="display:block;margin-bottom:6px">🏵 Миссия клуба</b>' +
+      '<ul style="margin:0 0 8px;padding-left:20px;font-size:14px;line-height:1.5">' +
+      '<li>Создавать и сохранять поддерживающую среду для всех, кто в ней нуждается;</li>' +
+      '<li>Распространять осознанный и бережный подход к себе и своей жизни;</li>' +
+      '<li>Объединять людей в безопасном пространстве, где каждый может получать знания, делиться ими и экологично встраивать их в свою уникальную систему ценностей.</li></ul>' +
+      '<div style="font-size:14.5px;font-weight:600;color:var(--plum)">Добро пожаловать к своим — тем, кто выбирает путь развития, здоровья и любви к себе! 🤍✨</div></div>' +
+      '<h3 style="font-size:22px;margin:16px 0 10px">Форматы участия</h3>' +
+      '<div class="grid g2" style="gap:10px;margin-bottom:16px">' +
+      '<label class="card" style="padding:14px 16px;cursor:pointer;margin:0;display:flex;gap:10px;align-items:flex-start"><input type="radio" name="clubPlan" value="Помесячно, 1 месяц" checked style="width:auto;margin-top:4px"><div><b>Помесячно — 1 месяц</b><div style="font-size:15px;color:var(--violet);font-weight:700;margin-top:2px">' + esc(pm) + '</div></div></label>' +
+      '<label class="card" style="padding:14px 16px;cursor:pointer;margin:0;display:flex;gap:10px;align-items:flex-start"><input type="radio" name="clubPlan" value="Посезонно, 3 месяца" style="width:auto;margin-top:4px"><div><b>Посезонно — 3 месяца</b><div style="font-size:15px;color:var(--violet);font-weight:700;margin-top:2px">' + esc(p3) + '</div></div></label>' +
+      '</div>' +
+      '<div style="background:linear-gradient(160deg,#FAF4FB,#FBF6F0);border:1px solid rgba(107,63,115,.16);border-radius:18px;padding:18px">' +
+      '<h3 style="font-size:22px;margin:0 0 10px">Вступить в клуб</h3>' +
+      '<a id="clubTgBtn" class="btn btn-gold" style="width:100%;margin-bottom:14px" target="_blank" rel="noopener" href="#">💬 Вступить через Telegram</a>' +
+      '<div style="border-top:1px solid rgba(46,26,54,.1);padding-top:12px">' +
+      '<p style="font-size:13.5px;color:var(--muted);margin:0 0 10px">Если Telegram сейчас не открыт или аккаунта ещё нет — оставьте контакты ниже. Клуб проходит в закрытом чате Telegram: если у вас его ещё нет, укажите телефон, Марьям напишет вам и поможет подключиться.</p>' +
+      '<form id="clubForm"><div class="row" style="gap:10px"><input name="name" required placeholder="Ваше имя" style="margin:0"><input name="contact" required placeholder="Telegram @username или телефон / WhatsApp" style="margin:0"></div>' +
+      '<button type="submit" class="btn btn-plum" style="width:100%;margin-top:10px" id="clubSubmit">✨ Отправить заявку Марьям</button></form>' +
+      '<div id="clubRes" style="margin-top:10px;font-size:14px"></div></div></div>';
+    const updTg = () => {
+      const val = (body.querySelector('input[name="clubPlan"]:checked') || {}).value || "Помесячно, 1 месяц";
+      $("#clubTgBtn", body).href = window.MM.tgLink("КЛУБ — хочу вступить в клуб «Здравушки» (" + val + ")");
+    };
+    body.querySelectorAll('input[name="clubPlan"]').forEach((r) => r.addEventListener("change", updTg));
+    updTg();
+    $("#clubForm", body).onsubmit = async (ev) => {
+      ev.preventDefault();
+      const F = ev.target, btn = $("#clubSubmit", body), res = $("#clubRes", body);
+      const fmt = (body.querySelector('input[name="clubPlan"]:checked') || {}).value || "Помесячно, 1 месяц";
+      const name = F.name.value.trim(), contact = F.contact.value.trim();
+      if (!name || !contact) return;
+      btn.disabled = true; btn.textContent = "Отправляю…";
+      const text = "⛩️ Заявка в клуб «Здравушки»\nФормат: " + fmt + "\nИмя: " + name + "\nКонтакт: " + contact;
+      const r = await notify("club", text, { format: fmt, name, contact });
+      res.innerHTML = '<div class="note ok">' + (r.via === "bot" ? "Заявка отправлена Марьям! Она свяжется с вами, расскажет об оплате и пришлёт приглашение в закрытый чат клуба." : "Текст заявки скопирован и открыт в Telegram — отправьте сообщение Марьям.") + "</div>";
+      F.reset(); btn.disabled = false; btn.textContent = "✨ Отправить заявку Марьям";
+    };
+    m.classList.add("open");
+  }
+  function closeClub() { const m = $("#clubModal"); if (m) m.classList.remove("open"); }
+  const cm = $("#clubModal"); if (cm) cm.addEventListener("click", (e) => { if (e.target === cm) closeClub(); });
+  if (window.MMMeditations && $("#medList")) window.MMMeditations.mount($("#medList"), "public");
+
+  return { order, closeOrder, openClub, closeClub };
 })();

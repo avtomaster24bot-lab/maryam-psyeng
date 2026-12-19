@@ -15,6 +15,7 @@
 <ul style="margin:10px 0 4px;padding-left:20px;font-size:14px;line-height:1.55">
 <li><b>🔑 Ключи доступа</b> — выдать клиенту ключ на всю базу или на отдельные эфиры (работает сразу, без публикации); здесь же можно сменить общий ключ.</li>
 <li><b>🎬 База эфиров</b> — добавить, поправить или скрыть эфир (👁 / 🙈). После правок нажмите «Опубликовать» во вкладке «🚀 Публикация и настройки».</li>
+<li><b>🎧 Медитации</b> — добавить аудио- или видеомедитацию (открытую на сайте или по ключу в базе), загрузить MP3, скрыть или поменять порядок; обновляется сразу.</li>
 <li><b>📝 Посты</b> — одобрить черновик, поправить текст или картинку, создать новый пост. Работает сразу; то же можно делать в боте @Maryam_PsyEng_Bot.</li>
 <li><b>✨ План цитат</b> — 30 цитат на месяц с предпросмотром карточки. Нажмите «💾 Сохранить план» — в 06:00 МСК бот возьмёт цитату дня оттуда.</li>
 <li><b>💰 Цены</b> — сменить цену или скрыть тариф; на сайте обновляется сразу.</li>
@@ -23,7 +24,7 @@
 <li><b>🚀 Публикация и настройки</b> — опубликовать изменения базы, сменить мастер-ключ, посмотреть резервные коды.</li>
 </ul></details>
 <div class="tabs" id="tabs">
-<button data-p="keys" class="on">🔑 Ключи доступа</button><button data-p="ethers">🎬 База эфиров</button><button data-p="posts">📝 Посты</button><button data-p="quotes">✨ План цитат</button><button data-p="prices">💰 Цены</button><button data-p="site">⚙️ Сайт и темы</button><button data-p="plan">🗓 Контент-план</button><button data-p="gen">✍️ Генератор постов</button><button data-p="stories">📱 Stories 9:16</button><button data-p="video">🎞 Заставка и финал</button><button data-p="pub">🚀 Публикация и настройки</button></div>
+<button data-p="keys" class="on">🔑 Ключи доступа</button><button data-p="ethers">🎬 База эфиров</button><button data-p="meds">🎧 Медитации</button><button data-p="posts">📝 Посты</button><button data-p="quotes">✨ План цитат</button><button data-p="prices">💰 Цены</button><button data-p="site">⚙️ Сайт и темы</button><button data-p="plan">🗓 Контент-план</button><button data-p="gen">✍️ Генератор постов</button><button data-p="stories">📱 Stories 9:16</button><button data-p="video">🎞 Заставка и финал</button><button data-p="pub">🚀 Публикация и настройки</button></div>
 <div id="dirty" class="note" style="display:none;margin-bottom:16px">⚠️ Есть неопубликованные изменения. Откройте вкладку <b>«Публикация»</b> и нажмите «Опубликовать» (или скачайте access.json).</div>
 
 <div class="pane on" id="p-keys"><div class="grid g2">
@@ -63,6 +64,7 @@
 <div class="card" style="margin-top:22px"><div class="row" style="align-items:center"><h3 style="margin:0">🗂 Загруженные видео в хранилище (R2)</h3><button type="button" class="btn btn-ghost btn-sm" id="vlRefresh" style="flex:0;white-space:nowrap">Обновить список</button></div>
 <div id="vlMsg" style="margin:10px 0"></div><div style="overflow:auto"><table id="vlTable"></table></div></div></div>
 
+<div class="pane" id="p-meds"></div>
 <div class="pane" id="p-posts">
     <div class="card"><h3>➕ Новый пост</h3>
     <div class="grid g2"><div><label>Как сделать</label><select id="poMode"><option value="topic">По теме — бот напишет текст и сделает картинку</option><option value="text">Свой текст</option></select></div>
@@ -86,6 +88,7 @@
 <p style="color:var(--muted)">Впишите цену так, как она должна выглядеть на сайте: например <b>3 500 ₽</b> или <b>15 000 ₸</b>. Пустое поле — «Цена уточняется». Изменения появляются на главной странице сразу после сохранения.</p>
 <h4 style="margin:16px 0 4px">База эфиров</h4><div id="prBase"></div>
 <h4 style="margin:18px 0 4px">Консультации</h4><div id="prConsult"></div>
+<h4 style="margin:18px 0 6px">⛩️ Клуб «Здравушки»</h4><div id="prClub"></div>
 <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:18px"><button class="btn" id="prSave">💾 Сохранить цены</button><button class="btn btn-ghost" id="prDl">⬇️ Скачать prices.json</button></div>
 <div id="prMsg" style="margin-top:10px;font-size:14px"></div>
 <p class="note" style="margin-top:14px">Цены можно менять и в боте @Maryam_PsyEng_Bot командой /prices. Резервная копия: «Скачать prices.json». Если бот недоступен, сайт показывает цены из файла настроек <span class="mono">assets/js/config.js</span> — их можно поправить там вручную на GitHub.</p>
@@ -147,9 +150,10 @@
 <div id="mcHint" style="font-size:13px;color:var(--muted);min-height:20px;margin-bottom:8px"></div><button class="btn btn-ghost" id="mcApply">Применить свой мастер-ключ</button><div id="mcMsg" style="margin-top:12px"></div></div>
 </div></div>
 </div></main>
-<script src="assets/js/config.js?v=20261219d"></script><script src="assets/js/common.js?v=1797595800"></script><script src="assets/js/vault.js?v=1797595800"></script><script src="assets/js/content.js?v=1797595800"></script><script src="assets/js/stories.js?v=1797595800"></script><script src="assets/js/admin-sync.js?v=20261219"></script><script src="assets/js/admin.js?v=20261219d"></script>
+<script src="assets/js/config.js?v=20261219e"></script><script src="assets/js/common.js?v=1797595800"></script><script src="assets/js/vault.js?v=1797595800"></script><script src="assets/js/content.js?v=1797595800"></script><script src="assets/js/stories.js?v=1797595800"></script><script src="assets/js/admin-sync.js?v=20261219"></script><script src="assets/js/admin.js?v=20261219d"></script>
 <script src="assets/js/admin-card.js?v=20261219"></script><script src="assets/js/admin-posts.js?v=20261219"></script>
-<script src="assets/js/admin-prices.js?v=20261219"></script>
+<script src="assets/js/admin-prices.js?v=20261219e"></script>
 <script src="assets/js/admin-quotes.js?v=20261219b"></script>
-<script src="assets/js/admin-site.js?v=20261219d"></script>
+<script src="assets/js/admin-site.js?v=20261219e"></script>
+<script src="assets/js/admin-meditations.js?v=20261219e"></script>
 </body></html>

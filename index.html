@@ -7,7 +7,7 @@
 <body>
 <header class="top"><div class="wrap">
 <a class="brand" href="#"><img src="assets/brand/logo-mark.svg" alt=""><span><b>Марьям Микаелян</b><small>Психолог · Энергопрактик · Ясновидящая</small></span></a>
-<nav class="menu" id="menu"><a href="#about">О Марьям</a><a href="#certs">Сертификаты</a><a href="#requests">Запросы</a><a href="#path">Путь</a><a href="#base">База эфиров</a><a href="#plans">Тарифы</a><a href="#booking">Запись</a><a href="#reviews">Отзывы</a><a href="baza.html">🔑 Вход в базу</a></nav>
+<nav class="menu" id="menu"><a href="#about">О Марьям</a><a href="#certs">Сертификаты</a><a href="#requests">Запросы</a><a href="#path">Путь</a><a href="#base">База эфиров</a><a href="#club">⛩️ Клуб</a><a href="#meditations">🧘 Медитации</a><a href="#plans">Тарифы</a><a href="#booking">Запись</a><a href="#reviews">Отзывы</a><a href="baza.html">🔑 Вход в базу</a></nav>
 <button class="burger" onclick="document.getElementById('menu').classList.toggle('open')" aria-label="Меню">☰</button>
 <a class="btn btn-gold btn-sm" href="#booking">Записаться</a>
 </div></header>
@@ -17,7 +17,7 @@
 <span class="eyebrow">Психолог · Энергопрактик · Ясновидящая</span>
 <h1>Жить, а не просто справляться</h1>
 <p class="lead">Я — Марьям Микаелян. Помогаю соединить вашу земную реальность с вашей истинной силой: деньги, отношения в роду, тело и здоровье, исполнение желаний — бережно, нежно и с хирургической точностью.</p>
-<div class="cta"><a class="btn btn-gold" href="#booking">Записаться на консультацию</a><a class="btn btn-plum" href="#base">База записей эфиров</a><a class="btn btn-ghost" id="tgBtn" target="_blank" rel="noopener" href="https://t.me/Maryam_PsyEng">Telegram-канал</a></div>
+<div class="cta"><a class="btn btn-gold" href="#booking">Записаться на консультацию</a><a class="btn btn-plum" href="#base">База записей эфиров</a><button type="button" class="btn btn-ghost" onclick="App.openClub()">⛩️ Клуб «Здравушки»</button><a class="btn btn-ghost" id="tgBtn" target="_blank" rel="noopener" href="https://t.me/Maryam_PsyEng">Telegram-канал</a></div>
 </div>
 <div class="hero-side fade">
 <figure class="welcome-video" id="welcomeVideo">
@@ -89,6 +89,25 @@
 </div><div class="cta"><a class="btn btn-gold" href="#plans">Выбрать тариф</a><a class="btn btn-ghost" href="baza.html">🔑 У меня есть ключ</a></div></div>
 </div></section>
 
+<section class="s alt" id="club"><div class="wrap">
+<div class="card" style="background:linear-gradient(150deg,#3a2244,#24132d);color:#efe6f2;padding:34px;border:1px solid rgba(233,211,160,.25)">
+<div class="row" style="align-items:center;gap:28px;flex-wrap:wrap">
+<div style="flex:1.5;min-width:260px">
+<span class="eyebrow" style="background:rgba(233,211,160,.15);color:#E9D3A0">⛩️💞⛩️ Закрытый клуб</span>
+<h2 style="color:#fff;margin-bottom:10px">Клуб «ЗДРАВУШКИ»</h2>
+<p style="color:#dfd3e6;font-size:17px;margin:0 0 14px">Пространство, где каждый день — бережный шаг к себе, своему здоровью и внутреннему ресурсу: утренние живые медитации по будням, фейс-йога 2 раза в неделю с мастером, еженедельные эфиры и разборы с Марьям, библиотека практик и тёплое окружение равных.</p>
+<div style="display:flex;gap:8px;flex-wrap:wrap;font-size:13px;color:#E9D3A0"><span>🌸 Утренние практики</span><span>·</span><span>🛁 Фейс-йога</span><span>·</span><span>🎙 Разборы с Марьям</span><span>·</span><span>📚 Библиотека</span></div>
+</div>
+<div style="flex:0 0 auto;display:flex;flex-direction:column;gap:10px;min-width:230px">
+<button type="button" class="btn btn-gold" onclick="App.openClub()">⛩️ Подробнее и вступить</button>
+<small style="text-align:center;color:#cdbfd3">Помесячно (1 мес.) или посезонно (3 мес.)</small>
+</div></div></div></div></section>
+
+<section class="s" id="meditations"><div class="wrap"><span class="eyebrow">🧘 Практики состояния</span><h2>Медитации</h2>
+<p class="sub">Аудио- и видеопрактики Марьям для спокойствия, заземления, настройки дня и возвращения в опору. Нажмите ▶ и слушайте прямо на сайте.</p>
+<div id="medList"><p style="color:var(--muted)">Загружаю медитации…</p></div>
+</div></section>
+
 <section class="s alt" id="plans"><div class="wrap"><span class="eyebrow">Тарифы</span><h2>Выберите формат</h2>
 <p class="sub">Оплата — переводом или по ссылке. После оплаты вы получаете ключ доступа или подтверждение записи.</p>
 <p class="sub" style="font-size:15px">💡 Как это работает: выберите формат → оставьте контакты → Марьям свяжется с вами в Telegram; после оплаты вы получите личный ключ для входа в базу или подтверждение записи.</p>
@@ -134,7 +153,8 @@
 <div><b style="color:#fff">Разделы</b><br><a href="baza.html">Вход в базу эфиров</a><br><a href="#plans">Тарифы</a><br><a href="#booking">Онлайн-запись</a><br><a href="admin.html" style="opacity:.5">Админ</a></div>
 </div></footer>
 
+<div class="modal" id="clubModal"><div class="box" style="max-width:680px;max-height:92vh;overflow:auto"><button class="x" onclick="App.closeClub()">×</button><div id="clubBody"></div></div></div>
 <div class="modal" id="orderModal"><div class="box"><button class="x" onclick="App.closeOrder()">×</button><div class="path"><span></span><span></span><span></span></div><div id="orderBody"></div></div></div>
 <div class="lightbox" id="certLb" role="dialog" aria-modal="true" aria-label="Просмотр сертификата" hidden><button type="button" class="lb-x" id="lbClose" aria-label="Закрыть">×</button><button type="button" class="lb-nav lb-prev" id="lbPrev" aria-label="Предыдущий">‹</button><figure><picture><source id="lbWebp" type="image/webp"><img id="lbImg" alt=""></picture><figcaption><b id="lbTitle"></b><span id="lbMeta"></span><span class="lb-count" id="lbCount"></span></figcaption></figure><button type="button" class="lb-nav lb-next" id="lbNext" aria-label="Следующий">›</button></div>
-<script src="assets/js/config.js?v=20261219d"></script><script src="assets/js/common.js?v=1797595800"></script><script src="assets/js/app.js?v=20261219d"></script><script src="assets/js/site.js?v=1797595800"></script>
+<script src="assets/js/config.js?v=20261219e"></script><script src="assets/js/common.js?v=1797595800"></script><script src="assets/js/player.js?v=20261219e"></script><script src="assets/js/meditations.js?v=20261219e"></script><script src="assets/js/app.js?v=20261219e"></script><script src="assets/js/site.js?v=1797595800"></script>
 </body></html>

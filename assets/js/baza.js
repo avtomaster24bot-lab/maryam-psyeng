@@ -25,6 +25,7 @@
     $("#chips").querySelectorAll("button").forEach((b) => b.onclick = () => { topic = b.dataset.t; $("#chips").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); list(); });
     list();
     const h = location.hash.slice(1); if (h && data.ethers.find((e) => e.id === h)) open(h);
+    if (window.MMMeditations && $("#bazaMeds")) window.MMMeditations.mount($("#bazaMeds"), "baza");
   }
   function list() {
     const T = Object.fromEntries(data.topics.map((t) => [t.id, t]));

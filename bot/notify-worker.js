@@ -536,6 +536,7 @@ export default {
     if (url.pathname.startsWith("/admin/")) return adminApi(req, env, url);
     if (url.pathname === "/api/prices") return pricesApi(req, env);
     if (url.pathname === "/api/site") return sitePublicApi(req, env);
+    if (url.pathname === "/api/meditations") return medsPublicApi(req, env);
 
     // Заявки с сайта
     const origin = env.ALLOWED_ORIGIN || "*";
@@ -875,6 +876,10 @@ async function adminApi(req, env, url) {
   if (path === "/admin/auth-status") return json({ ok: true, master_synced: !!st.master, recovery_count: (st.recovery || []).length }, 200, cors);
   const body = req.method === "POST" ? await req.json().catch(() => ({})) : {};
 
+  if (path === "/admin/meditations" || path.startsWith("/admin/meditations/")) {
+    const mr = await medsAdminApi(env, path, req, body, cors);
+    if (mr) return mr;
+  }
   if (path === "/admin/site") {
     if (req.method !== "POST") return json({ ok: false, error: "method" }, 405, cors);
     const prev = (await kvGet(env, SITE_KV)) || {};
@@ -1339,9 +1344,11 @@ const PLAN_TITLES = {
   "consult-intro": "Консультация-знакомство",
   "consult": "Индивидуальная консультация",
   "razbor": "Личный разбор",
+  "club-month": "Клуб «Здравушки» — 1 месяц",
+  "club-3m": "Клуб «Здравушки» — 3 месяца",
 };
 const PLAN_DEFAULTS = { "consult-intro": "888 ₽" };
-const PLAN_GROUPS = { "base-topic": "База эфиров", "base-month": "База эфиров", "base-3m": "База эфиров", "consult-intro": "Консультации", "consult": "Консультации", "razbor": "Консультации" };
+const PLAN_GROUPS = { "base-topic": "База эфиров", "base-month": "База эфиров", "base-3m": "База эфиров", "consult-intro": "Консультации", "consult": "Консультации", "razbor": "Консультации", "club-month": "Клуб «Здравушки»", "club-3m": "Клуб «Здравушки»" };
 
 function cleanPriceEntry(v) {
   const o = {};
@@ -1499,7 +1506,7 @@ async function quotesApi(env, path, req, body, cors) {
 
 /* ================= Настройки сайта: темы, разделы, пауза автопостинга, реквизиты ================= */
 const SITE_KV = "site_config";
-const SITE_SECTIONS = ["welcome", "about", "certs", "requests", "path", "base", "plans", "booking", "reviews"];
+const SITE_SECTIONS = ["welcome", "about", "certs", "requests", "path", "base", "club", "meditations", "plans", "booking", "reviews"];
 
 function cleanSiteConfig(body, prev) {
   const out = { topics: prev.topics ?? null, sections: prev.sections ?? null, autopostPaused: !!prev.autopostPaused, contacts: prev.contacts ?? null };
@@ -1531,4 +1538,73 @@ async function sitePublicApi(req, env) {
   if (req.method === "OPTIONS") return new Response(null, { headers: cors });
   const s = (await kvGet(env, SITE_KV)) || {};
   return json({ ok: true, site: { topics: s.topics ?? null, sections: s.sections ?? null, autopostPaused: !!s.autopostPaused, contacts: s.contacts ?? null }, updatedAt: s.updatedAt || null }, 200, cors);
+}
+
+/* ================= Медитации (аудио и видео) ================= */
+const MEDS_KV = "meditations_list";
+
+function cleanMedItem(x, i) {
+  return {
+    id: String((x && x.id) || ("m" + Date.now().toString(36) + i)).replace(/[^\w-]/g, "").slice(0, 48) || ("m" + i),
+    title: String((x && x.title) || "").trim().slice(0, 140),
+    desc: String((x && x.desc) || "").trim().slice(0, 600),
+    format: x && x.format === "video" ? "video" : "audio",
+    src: String((x && x.src) || "").trim().slice(0, 600),
+    duration: String((x && x.duration) || "").trim().slice(0, 32),
+    tag: String((x && x.tag) || "").trim().slice(0, 48),
+    access: x && x.access === "key" ? "key" : "open",
+    hidden: !!(x && x.hidden),
+  };
+}
+
+async function medsPublicApi(req, env) {
+  const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, OPTIONS", "Access-Control-Allow-Headers": "Content-Type", "Cache-Control": "no-store" };
+  if (req.method === "OPTIONS") return new Response(null, { headers: cors });
+  const s = (await kvGet(env, MEDS_KV)) || { items: [], updatedAt: null };
+  return json({ ok: true, items: Array.isArray(s.items) ? s.items : [], updatedAt: s.updatedAt || null }, 200, cors);
+}
+
+async function medsAdminApi(env, path, req, body, cors) {
+  if (path === "/admin/meditations" && req.method === "GET") {
+    const s = (await kvGet(env, MEDS_KV)) || { items: [], updatedAt: null };
+    return json({ ok: true, items: Array.isArray(s.items) ? s.items : [], updatedAt: s.updatedAt || null }, 200, cors);
+  }
+  if (path === "/admin/meditations" && req.method === "POST") {
+    if (!Array.isArray(body.items)) return json({ ok: false, error: "Нет списка медитаций" }, 400, cors);
+    const items = body.items.slice(0, 200).map(cleanMedItem).filter((x) => x.title);
+    const updatedAt = new Date().toISOString();
+    await kvPut(env, MEDS_KV, { items, updatedAt });
+    return json({ ok: true, updatedAt, count: items.length }, 200, cors);
+  }
+  if (path === "/admin/meditations/upload" && req.method === "POST") {
+    if (!env.GH_DISPATCH_TOKEN || !env.GH_REPO) return json({ ok: false, error: "Загрузка на GitHub не настроена — вставьте прямую ссылку на аудио." }, 503, cors);
+    const rawName = String(body.filename || "meditation.mp3");
+    const extMatch = rawName.toLowerCase().match(/\.(mp3|m4a|ogg|wav|aac)$/);
+    const ext = extMatch ? extMatch[1] : "mp3";
+    const b64 = String(body.content_b64 || "").replace(/^data:[^,]+,/, "").replace(/\s+/g, "");
+    if (!b64 || b64.length > 20 * 1024 * 1024) return json({ ok: false, error: "Файл пустой или больше 15 МБ — загрузите файл поменьше или вставьте ссылку." }, 400, cors);
+    const base = rawName.replace(/\.[^.]+$/, "").toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "audio";
+    const filePath = "assets/meditations/" + base + "-" + Date.now().toString(36) + "." + ext;
+    const ghUrl = "https://api.github.com/repos/" + env.GH_REPO + "/contents/" + filePath;
+    const r = await fetch(ghUrl, {
+      method: "PUT",
+      headers: {
+        "Authorization": "Bearer " + env.GH_DISPATCH_TOKEN,
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "maryam-notify-worker",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ message: "Upload meditation audio: " + filePath, content: b64, branch: "main" }),
+    });
+    if (!r.ok) {
+      if (r.status === 403 || r.status === 404) {
+        return json({ ok: false, needScope: true, error: "Токен бота настроен только на запуск действий GitHub — вставьте прямую ссылку на MP3/YouTube/Teleboss или загрузите файл в папку assets/meditations на GitHub." }, 403, cors);
+      }
+      return json({ ok: false, error: "GitHub вернул ошибку " + r.status }, 502, cors);
+    }
+    const [owner, repo] = env.GH_REPO.split("/");
+    const liveUrl = "https://" + owner + ".github.io/" + repo + "/" + filePath;
+    return json({ ok: true, url: liveUrl, path: filePath }, 200, cors);
+  }
+  return null;
 }
