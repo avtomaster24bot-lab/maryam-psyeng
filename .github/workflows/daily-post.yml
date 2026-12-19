@@ -1,7 +1,7 @@
 name: Ежедневный черновик поста (@Maryam_PsyEng)
 on:
   schedule:
-    - cron: "0 5 * * *"   # 05:00 UTC = 10:00 Asia/Almaty; по воскресеньям — видео-черновик
+    - cron: "0 3 * * *"   # 03:00 UTC = 06:00 Europe/Moscow (08:00 Asia/Almaty); по воскресеньям — видео-черновик
   workflow_dispatch:
     inputs:
       dry_run:
