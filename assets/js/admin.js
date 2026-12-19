@@ -208,12 +208,18 @@
   /* ---------- эфиры ---------- */
   function renderEthers() {
     const opts = data.topics.map((t) => '<option value="' + t.id + '">' + t.icon + " " + esc(t.title) + "</option>").join("");
-    $("#eTopic").innerHTML = opts; $("#eFilter").innerHTML = '<option value="">Все темы</option>' + opts;
+    const curTopic = $("#eTopic").value;
+    $("#eTopic").innerHTML = opts + '<option value="__new__">➕ Своя новая тема…</option>'; if (curTopic && curTopic !== "__new__") $("#eTopic").value = curTopic;
+    $("#eCount").textContent = "(" + data.ethers.length + ")";
+    const curFilter = $("#eFilter").value;
+    $("#eFilter").innerHTML = '<option value="">Все темы</option>' + opts; $("#eFilter").value = curFilter;
     $("#topicList").innerHTML = data.topics.map((t) => '<span class="tag">' + t.icon + " " + esc(t.title) + " (" + data.ethers.filter((e) => e.topic === t.id).length + ")</span>").join("");
     const f = $("#eFilter").value, T = Object.fromEntries(data.topics.map((t) => [t.id, t]));
     $("#eTable").innerHTML = "<tr><th>Дата</th><th>Эфир</th><th>Видео</th><th></th></tr>" + data.ethers.filter((e) => !f || e.topic === f).sort((a, b) => (b.date || "").localeCompare(a.date || "")).map((e) =>
       "<tr><td>" + esc(e.date) + "</td><td><b>" + esc(e.title) + "</b><br><small>" + (T[e.topic] ? T[e.topic].icon + " " + esc(T[e.topic].title) : "") + "</small></td><td>" + (e.video && e.video.src ? "✅" : "⏳") + '</td><td style="white-space:nowrap"><button class="btn btn-ghost btn-sm" data-ed="' + e.id + '">✏️</button> <button class="btn btn-ghost btn-sm" data-del="' + e.id + '">🗑</button></td></tr>').join("");
     $$("#eTable [data-ed]").forEach((b) => b.onclick = () => editEther(b.dataset.ed));
+    $$("#eTable [data-ed]").forEach((b) => { b.textContent = "✏️ Править"; });
+    $$("#eTable [data-del]").forEach((b) => { b.textContent = "🗑"; b.title = "Удалить"; });
     $$("#eTable [data-del]").forEach((b) => b.onclick = async () => { if (!confirm("Удалить эфир из базы?")) return; data.ethers = data.ethers.filter((e) => e.id !== b.dataset.del); await persist(); renderEthers(); });
     fillEtherSelect(); renderScope(); renderKeys();
   }
@@ -222,16 +228,35 @@
     const e = data.ethers.find((x) => x.id === id), F = $("#eForm");
     F.id.value = e.id; F.title.value = e.title; F.topic.value = e.topic; F.date.value = e.date || ""; F.src.value = (e.video && e.video.src) || ""; F.summary.value = e.summary || "";
     F.points.value = (e.points || []).join("\n"); F.timecodes.value = (e.timecodes || []).map((t) => t.t + " " + t.label).join("\n"); F.materials.value = (e.materials || []).map((m) => m.title + " | " + m.url).join("\n");
-    $("#eFormTitle").textContent = "Редактирование"; F.scrollIntoView({ behavior: "smooth" });
+    $("#eFormTitle").textContent = "✏️ Редактирование эфира"; $("#eSave").textContent = "💾 Сохранить изменения"; $("#eTopicNew").style.display = "none"; $("#eSrcKind").textContent = srcKind(F.src.value); F.scrollIntoView({ behavior: "smooth" });
   }
-  $("#eNew").onclick = () => { $("#eForm").reset(); $("#eForm").id.value = ""; $("#eFormTitle").textContent = "Новый эфир"; };
+  $("#eNew").onclick = () => { $("#eForm").reset(); $("#eForm").id.value = ""; $("#eFormTitle").textContent = "Новый эфир"; $("#eTopicNew").style.display = "none"; $("#eSrcKind").textContent = ""; $("#eSave").textContent = "💾 Сохранить эфир"; };
+  $("#eAddTop").onclick = () => { $("#eNew").click(); const f = $("#eForm"); f.scrollIntoView({ behavior: "smooth", block: "start" }); setTimeout(() => f.title.focus({ preventScroll: true }), 350); };
+  $("#eTopic").onchange = () => { const n = $("#eTopic").value === "__new__"; $("#eTopicNew").style.display = n ? "" : "none"; if (n) $("#eTopicNew").focus(); };
+  function srcKind(v) {
+    v = (v || "").trim(); if (!v) return "";
+    if (/teleboss\.ru\/play\//.test(v)) return "✅ Teleboss — запись откроется во встроенном плеере 16:9, под ним будет кнопка «Открыть запись в Teleboss ↗».";
+    if (/teleboss\.ru/.test(v)) return "⚠️ Это ссылка Teleboss, но не на запись. Нужна ссылка вида https://a.teleboss.ru/play/…";
+    if (/(youtube\.com|youtu\.be)/.test(v)) return "✅ YouTube — встроенный плеер 16:9.";
+    if (/\.(mp4|webm|m4v|mov)(\?|$)/i.test(v) || /\/v\/[a-z0-9]{12,}\//i.test(v) || /^assets\//.test(v) || /^videos\//.test(v)) return "✅ Видеофайл — фирменный плеер.";
+    if (/^(vk\.com|.*rutube\.ru|.*kinescope\.io|drive\.google\.com)/.test(v)) return "✅ Ссылка поддерживается — встроенный плеер.";
+    if (/^https?:\/\//.test(v)) return "ℹ️ Ссылка будет открыта во встроенном окне. Если сайт запрещает встраивание, под плеером есть ссылка «Смотреть в новом окне».";
+    return "⚠️ Похоже, это не ссылка. Вставьте адрес, начинающийся с https://";
+  }
+  $("#eForm").src.addEventListener("input", (e) => { $("#eSrcKind").textContent = srcKind(e.target.value); });
   $("#eForm").onsubmit = async (ev) => {
     ev.preventDefault(); const F = ev.target, lines = (s) => s.split("\n").map((x) => x.trim()).filter(Boolean);
-    const obj = { id: F.id.value || "e" + Date.now().toString(36), title: F.title.value.trim(), topic: F.topic.value, date: F.date.value, video: { type: F.src.value ? "url" : "", src: F.src.value.trim() }, summary: F.summary.value.trim(), points: lines(F.points.value),
+    let topicId = F.topic.value;
+    if (topicId === "__new__") {
+      const nt = $("#eTopicNew").value.trim(); if (!nt) { toast("Впишите название новой темы"); $("#eTopicNew").focus(); return; }
+      const ex = data.topics.find((t) => t.title.toLowerCase() === nt.toLowerCase());
+      if (ex) topicId = ex.id; else { topicId = "t" + Date.now().toString(36); data.topics.push({ id: topicId, icon: "🌙", title: nt }); }
+    }
+    const obj = { id: F.id.value || "e" + Date.now().toString(36), title: F.title.value.trim(), topic: topicId, date: F.date.value, video: { type: F.src.value ? "url" : "", src: F.src.value.trim() }, summary: F.summary.value.trim(), points: lines(F.points.value),
       timecodes: lines(F.timecodes.value).map((l) => { const m = l.match(/^(\d{1,2}:\d{2}(?::\d{2})?)\s*[-—–]?\s*(.*)$/); return m ? { t: m[1], label: m[2] } : null; }).filter(Boolean),
       materials: lines(F.materials.value).map((l) => { const [t, u] = l.split("|").map((x) => x.trim()); return u ? { title: t, url: u } : null; }).filter(Boolean) };
     const i = data.ethers.findIndex((e) => e.id === obj.id); if (i >= 0) data.ethers[i] = obj; else data.ethers.push(obj);
-    await persist(); renderEthers(); $("#eNew").click(); toast("Эфир сохранён — опубликуйте изменения");
+    await persist(); renderEthers(); $("#eNew").click(); toast("Эфир сохранён. Чтобы он появился на сайте, опубликуйте изменения во вкладке «🚀 Публикация и настройки»");
   };
   $("#tAdd").onclick = async () => { const t = $("#tTitle").value.trim(); if (!t) return; data.topics.push({ id: "t" + Date.now().toString(36), icon: $("#tIcon").value || "🌙", title: t }); $("#tTitle").value = ""; await persist(); renderEthers(); };
 
