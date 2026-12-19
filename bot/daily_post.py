@@ -461,12 +461,19 @@ def today_moscow():
     return datetime.now(ZoneInfo("Europe/Moscow")).date().isoformat()
 
 
+AUTOPOST_PAUSED = False
+
+
 def planned_quote_today():
-    """Цитата из плана на сегодня (дата по Москве: ежедневный запуск в 06:00 МСК)."""
+    """Цитата из плана на сегодня (дата по Москве: ежедневный запуск в 06:00 МСК).
+    Заодно запоминает, включена ли в админке «Пауза автопостинга»."""
+    global AUTOPOST_PAUSED
     if not os.getenv("JOB_SECRET"):
         return None
     try:
-        it = job("/job/quotes-today", params={"date": today_moscow()}).get("item")
+        res = job("/job/quotes-today", params={"date": today_moscow()})
+        AUTOPOST_PAUSED = bool(res.get("autopostPaused"))
+        it = res.get("item")
         return it if it and it.get("quote") else None
     except Exception as e:
         print("План цитат недоступен:", e, "— обычная генерация.")
@@ -813,6 +820,9 @@ def main():
         print(f"(dry-run) Сегодня ({day}) пост уже был опубликован — тема не повторится.")
 
     plan_quote = planned_quote_today() if mode == "daily" else None
+    if mode == "daily" and AUTOPOST_PAUSED and not FORCE:
+        print("⏸ Ежедневные черновики поставлены на паузу в админке («⚙️ Сайт и темы») — черновик не создаю.")
+        return 0
     if plan_quote:
         print("В плане цитат на", today_moscow(), "есть цитата:", plan_quote["quote"])
         g, topic, text = post_for_quote(plan_quote, history)

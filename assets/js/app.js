@@ -7,7 +7,10 @@ window.App = (function () {
   if ($("#ytLink")) { if (C.contacts.youtubeUrl) $("#ytLink").href = C.contacts.youtubeUrl; else $("#ytLink").remove(); }
 
   /* темы */
-  $("#topics").innerHTML = C.topics.map((t) => '<div class="card topic"><div class="row" style="align-items:center"><span class="ico" style="flex:0;margin:0">' + t.icon + '</span><span class="lock">🔒 по ключу</span></div><h3>' + esc(t.title) + '</h3><p>' + esc(t.text) + '</p></div>').join("");
+  function renderTopics() {
+  $("#topics").innerHTML = C.topics.filter((t) => !t.hidden).map((t) => '<div class="card topic"><div class="row" style="align-items:center"><span class="ico" style="flex:0;margin:0">' + t.icon + '</span><span class="lock">🔒 по ключу</span></div><h3>' + esc(t.title) + '</h3><p>' + esc(t.text) + '</p></div>').join("");
+  }
+  renderTopics();
 
   /* тарифы */
   function planCard(p) {
@@ -55,7 +58,7 @@ window.App = (function () {
     setStep(1);
     $("#orderBody").innerHTML = '<span class="eyebrow">Шаг 1 из 3 • заявка</span><h3>' + esc(cur.plan.title) + '</h3><div class="price' + (cur.plan.price ? "" : " tbd") + '">' + esc(price(cur.plan.price)) + '</div>' +
       '<form id="of"><label>Ваше имя</label><input name="name" required><label>Telegram (@username) или телефон</label><input name="contact" required placeholder="@username — сюда придёт ключ">' +
-      (cur.plan.id === "base-topic" ? '<label>Тема</label><select name="topic">' + C.topics.map((t) => "<option>" + esc(t.title) + "</option>").join("") + "</select>" : "") +
+      (cur.plan.id === "base-topic" ? '<label>Тема</label><select name="topic">' + C.topics.filter((t) => !t.hidden).map((t) => "<option>" + esc(t.title) + "</option>").join("") + "</select>" : "") +
       '<button class="btn btn-gold" style="width:100%">Перейти к оплате →</button></form>';
     modal.classList.add("open");
     $("#of").onsubmit = (e) => { e.preventDefault(); const f = new FormData(e.target); cur.name = f.get("name"); cur.contact = f.get("contact"); cur.topic = f.get("topic") || ""; payStep(); };
@@ -129,5 +132,42 @@ window.App = (function () {
     $("#bookOk").innerHTML = '<div class="note ' + (r.via === "bot" ? "ok" : "") + '" style="margin-top:12px">' + (r.via === "bot" ? "Заявка " + id + " отправлена! Марьям подтвердит время в Telegram." : "Открылся Telegram Марьям с текстом заявки (он скопирован) — нажмите «Отправить», и она подтвердит время.") + "</div>";
     e.target.reset();
   };
+  
+  /* ---------- живые настройки сайта из админки («⚙️ Сайт и темы»): темы, разделы, реквизиты ---------- */
+  const DEFAULT_TOPICS = C.topics.map((t) => ({ ...t }));
+  function applySections(sec) {
+    if (!sec || typeof sec !== "object") return;
+    const map = { welcome: "#welcomeVideo", about: "#about", certs: "#certs", requests: "#requests", path: "#path", base: "#base", plans: "#plans", booking: "#booking", reviews: "#reviews" };
+    Object.keys(map).forEach((k) => {
+      const off = sec[k] === false;
+      document.querySelectorAll(map[k]).forEach((el) => { el.style.display = off ? "none" : ""; });
+      if (k !== "welcome") document.querySelectorAll('a[href="#' + k + '"]').forEach((a) => { if (!a.classList.contains("btn") || off) a.style.display = off ? "none" : ""; });
+    });
+  }
+  function renderCalendar() {
+    const g = $("#gcal"); if (!g) return;
+    const url = C.booking.googleCalendarUrl;
+    if (!url) { g.innerHTML = ""; return; }
+    if (g.querySelector("iframe") && g.querySelector("iframe").getAttribute("src") === url) return;
+    g.innerHTML = '<div class="card" style="margin-bottom:24px"><div class="row"><div><h3 style="margin:0">Запись через Google Календарь</h3><p style="margin:.3em 0 0;color:var(--muted)">Свободные окна обновляются автоматически.</p></div><a class="btn btn-gold" style="flex:0" target="_blank" href="' + esc(url) + '">Открыть расписание</a></div><iframe src="' + esc(url) + '" style="width:100%;height:600px;border:0;border-radius:14px" loading="lazy"></iframe></div>';
+  }
+  (function loadSiteSettings() {
+    const ep = (C.notifyEndpoint || "").replace(/\/$/, "");
+    if (!ep || !window.fetch) return;
+    fetch(ep + "/api/site", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((j) => {
+      const site = j && j.site; if (!site) return;
+      if (Array.isArray(site.topics) && site.topics.length) {
+        C.topics = site.topics.map((t) => ({ id: t.id, icon: t.icon || "🌙", title: t.title || "", text: t.text || "", hidden: !!t.hidden }));
+        renderTopics();
+        const sel = document.querySelector('#orderModal select[name="topic"]');
+        if (sel) sel.innerHTML = C.topics.filter((t) => !t.hidden).map((t) => "<option>" + esc(t.title) + "</option>").join("");
+      }
+      applySections(site.sections);
+      const c = site.contacts || {};
+      ["kaspiPhone", "kaspiName", "cardRu"].forEach((k) => { if (typeof c[k] === "string" && c[k]) C.payment[k] = c[k]; });
+      if (typeof c.googleCalendarUrl === "string" && c.googleCalendarUrl) { C.booking.googleCalendarUrl = c.googleCalendarUrl; renderCalendar(); }
+    }).catch(() => {});
+  })();
+
   return { order, closeOrder };
 })();

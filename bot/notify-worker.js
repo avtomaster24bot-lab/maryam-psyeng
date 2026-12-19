@@ -348,7 +348,8 @@ async function jobApi(req, env, url) {
     const day = url.searchParams.get("date") || new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10);
     const s = await quotesState(env);
     const it = (s.items || []).find((x) => x.date === day && x.status === "planned");
-    return json({ ok: true, date: day, item: it || null });
+    const site = (await kvGet(env, SITE_KV)) || {};
+    return json({ ok: true, date: day, item: it || null, autopostPaused: !!site.autopostPaused });
   }
   if (path === "/job/quotes-used" && req.method === "POST") {
     const s = await quotesState(env);
@@ -534,6 +535,7 @@ export default {
     if (url.pathname.startsWith("/job/")) return jobApi(req, env, url);
     if (url.pathname.startsWith("/admin/")) return adminApi(req, env, url);
     if (url.pathname === "/api/prices") return pricesApi(req, env);
+    if (url.pathname === "/api/site") return sitePublicApi(req, env);
 
     // Заявки с сайта
     const origin = env.ALLOWED_ORIGIN || "*";
@@ -873,6 +875,13 @@ async function adminApi(req, env, url) {
   if (path === "/admin/auth-status") return json({ ok: true, master_synced: !!st.master, recovery_count: (st.recovery || []).length }, 200, cors);
   const body = req.method === "POST" ? await req.json().catch(() => ({})) : {};
 
+  if (path === "/admin/site") {
+    if (req.method !== "POST") return json({ ok: false, error: "method" }, 405, cors);
+    const prev = (await kvGet(env, SITE_KV)) || {};
+    const saved = { ...cleanSiteConfig(body || {}, prev), updatedAt: new Date().toISOString() };
+    await kvPut(env, SITE_KV, saved);
+    return json({ ok: true, updatedAt: saved.updatedAt, site: saved }, 200, cors);
+  }
   if (path === "/admin/quotes" || path.startsWith("/admin/quotes/")) {
     const qr = await quotesApi(env, path, req, body, cors);
     if (qr) return qr;
@@ -1486,4 +1495,40 @@ async function quotesApi(env, path, req, body, cors) {
     return json(r, r.ok ? 200 : 400, cors);
   }
   return null;
+}
+
+/* ================= Настройки сайта: темы, разделы, пауза автопостинга, реквизиты ================= */
+const SITE_KV = "site_config";
+const SITE_SECTIONS = ["welcome", "about", "certs", "requests", "path", "base", "plans", "booking", "reviews"];
+
+function cleanSiteConfig(body, prev) {
+  const out = { topics: prev.topics ?? null, sections: prev.sections ?? null, autopostPaused: !!prev.autopostPaused, contacts: prev.contacts ?? null };
+  if (Array.isArray(body.topics)) {
+    out.topics = body.topics.slice(0, 60).map((t, i) => ({
+      id: String((t && t.id) || ("t" + Date.now().toString(36) + i)).replace(/[^\w-]/g, "").slice(0, 60) || ("t" + i),
+      icon: String((t && t.icon) || "🌙").slice(0, 8),
+      title: String((t && t.title) || "").trim().slice(0, 120),
+      text: String((t && t.text) || "").trim().slice(0, 600),
+      hidden: !!(t && t.hidden),
+    })).filter((t) => t.title);
+  } else if (body.topics === null) out.topics = null;
+  if (body.sections && typeof body.sections === "object") {
+    const s = {};
+    for (const k of SITE_SECTIONS) s[k] = body.sections[k] !== false;
+    out.sections = s;
+  }
+  if (typeof body.autopostPaused === "boolean") out.autopostPaused = body.autopostPaused;
+  if (body.contacts && typeof body.contacts === "object") {
+    const c = {};
+    for (const k of ["kaspiPhone", "kaspiName", "cardRu", "googleCalendarUrl"]) if (typeof body.contacts[k] === "string") c[k] = body.contacts[k].trim().slice(0, 300);
+    out.contacts = c;
+  }
+  return out;
+}
+
+async function sitePublicApi(req, env) {
+  const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, OPTIONS", "Access-Control-Allow-Headers": "Content-Type", "Cache-Control": "no-store" };
+  if (req.method === "OPTIONS") return new Response(null, { headers: cors });
+  const s = (await kvGet(env, SITE_KV)) || {};
+  return json({ ok: true, site: { topics: s.topics ?? null, sections: s.sections ?? null, autopostPaused: !!s.autopostPaused, contacts: s.contacts ?? null }, updatedAt: s.updatedAt || null }, 200, cors);
 }

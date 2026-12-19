@@ -216,26 +216,27 @@
     $("#topicList").innerHTML = data.topics.map((t) => '<span class="tag">' + t.icon + " " + esc(t.title) + " (" + data.ethers.filter((e) => e.topic === t.id).length + ")</span>").join("");
     const f = $("#eFilter").value, T = Object.fromEntries(data.topics.map((t) => [t.id, t]));
     $("#eTable").innerHTML = "<tr><th>Дата</th><th>Эфир</th><th>Видео</th><th></th></tr>" + data.ethers.filter((e) => !f || e.topic === f).sort((a, b) => (b.date || "").localeCompare(a.date || "")).map((e) =>
-      "<tr><td>" + esc(e.date) + "</td><td><b>" + esc(e.title) + "</b><br><small>" + (T[e.topic] ? T[e.topic].icon + " " + esc(T[e.topic].title) : "") + "</small></td><td>" + (e.video && e.video.src ? "✅" : "⏳") + '</td><td style="white-space:nowrap"><button class="btn btn-ghost btn-sm" data-ed="' + e.id + '">✏️</button> <button class="btn btn-ghost btn-sm" data-del="' + e.id + '">🗑</button></td></tr>').join("");
+      "<tr><td>" + esc(e.date) + "</td><td><b>" + esc(e.title) + "</b><br><small>" + (T[e.topic] ? T[e.topic].icon + " " + esc(T[e.topic].title) : "") + "</small></td><td>" + (e.video && e.video.src ? "✅" : "⏳") + (e.hidden ? ' <span class="tag" style="background:#ece7f0;white-space:nowrap">🙈 Скрыт</span>' : "") + '</td><td style="white-space:nowrap"><button class="btn btn-ghost btn-sm" data-ed="' + e.id + '">✏️</button> <button class="btn btn-ghost btn-sm" data-hide="' + e.id + '" title="' + (e.hidden ? "Показать эфир в базе" : "Скрыть эфир в базе") + '">' + (e.hidden ? "🙈" : "👁") + '</button> <button class="btn btn-ghost btn-sm" data-del="' + e.id + '">🗑</button></td></tr>').join("");
     $$("#eTable [data-ed]").forEach((b) => b.onclick = () => editEther(b.dataset.ed));
     $$("#eTable [data-ed]").forEach((b) => { b.textContent = "✏️ Править"; });
     $$("#eTable [data-del]").forEach((b) => { b.textContent = "🗑"; b.title = "Удалить"; });
+    $$("#eTable [data-hide]").forEach((b) => b.onclick = async () => { const e = data.ethers.find((x) => x.id === b.dataset.hide); if (!e) return; e.hidden = !e.hidden; await persist(); renderEthers(); toast(e.hidden ? "Эфир скрыт в базе — опубликуйте изменения" : "Эфир снова виден в базе — опубликуйте изменения"); });
     $$("#eTable [data-del]").forEach((b) => b.onclick = async () => { if (!confirm("Удалить эфир из базы?")) return; data.ethers = data.ethers.filter((e) => e.id !== b.dataset.del); await persist(); renderEthers(); });
     fillEtherSelect(); renderScope(); renderKeys();
   }
   $("#eFilter").onchange = renderEthers;
   function editEther(id) {
     const e = data.ethers.find((x) => x.id === id), F = $("#eForm");
-    F.id.value = e.id; F.title.value = e.title; F.topic.value = e.topic; F.date.value = e.date || ""; F.src.value = (e.video && e.video.src) || ""; F.summary.value = e.summary || "";
+    F.id.value = e.id; F.title.value = e.title; F.topic.value = e.topic; F.date.value = e.date || ""; F.src.value = (e.video && e.video.src) || ""; F.summary.value = e.summary || ""; if (F.hidden) F.hidden.checked = !!e.hidden;
     F.points.value = (e.points || []).join("\n"); F.timecodes.value = (e.timecodes || []).map((t) => t.t + " " + t.label).join("\n"); F.materials.value = (e.materials || []).map((m) => m.title + " | " + m.url).join("\n");
     $("#eFormTitle").textContent = "✏️ Редактирование эфира"; $("#eSave").textContent = "💾 Сохранить изменения"; $("#eTopicNew").style.display = "none"; $("#eSrcKind").textContent = srcKind(F.src.value); F.scrollIntoView({ behavior: "smooth" });
   }
-  $("#eNew").onclick = () => { $("#eForm").reset(); $("#eForm").id.value = ""; $("#eFormTitle").textContent = "Новый эфир"; $("#eTopicNew").style.display = "none"; $("#eSrcKind").textContent = ""; $("#eSave").textContent = "💾 Сохранить эфир"; };
+  $("#eNew").onclick = () => { $("#eForm").reset(); $("#eForm").id.value = ""; $("#eFormTitle").textContent = "Новый эфир"; if ($("#eForm").hidden) $("#eForm").hidden.checked = false; $("#eTopicNew").style.display = "none"; $("#eSrcKind").textContent = ""; $("#eSave").textContent = "💾 Сохранить эфир"; };
   $("#eAddTop").onclick = () => { $("#eNew").click(); const f = $("#eForm"); f.scrollIntoView({ behavior: "smooth", block: "start" }); setTimeout(() => f.title.focus({ preventScroll: true }), 350); };
   $("#eTopic").onchange = () => { const n = $("#eTopic").value === "__new__"; $("#eTopicNew").style.display = n ? "" : "none"; if (n) $("#eTopicNew").focus(); };
   function srcKind(v) {
     v = (v || "").trim(); if (!v) return "";
-    if (/teleboss\.ru\/play\//.test(v)) return "✅ Teleboss — запись откроется во встроенном плеере 16:9, под ним будет кнопка «Открыть запись в Teleboss ↗».";
+    if (/teleboss\.ru\/play\//.test(v)) return "✅ Teleboss — запись откроется во встроенном плеере 16:9 прямо в базе.";
     if (/teleboss\.ru/.test(v)) return "⚠️ Это ссылка Teleboss, но не на запись. Нужна ссылка вида https://a.teleboss.ru/play/…";
     if (/(youtube\.com|youtu\.be)/.test(v)) return "✅ YouTube — встроенный плеер 16:9.";
     if (/\.(mp4|webm|m4v|mov)(\?|$)/i.test(v) || /\/v\/[a-z0-9]{12,}\//i.test(v) || /^assets\//.test(v) || /^videos\//.test(v)) return "✅ Видеофайл — фирменный плеер.";
@@ -254,7 +255,7 @@
     }
     const obj = { id: F.id.value || "e" + Date.now().toString(36), title: F.title.value.trim(), topic: topicId, date: F.date.value, video: { type: F.src.value ? "url" : "", src: F.src.value.trim() }, summary: F.summary.value.trim(), points: lines(F.points.value),
       timecodes: lines(F.timecodes.value).map((l) => { const m = l.match(/^(\d{1,2}:\d{2}(?::\d{2})?)\s*[-—–]?\s*(.*)$/); return m ? { t: m[1], label: m[2] } : null; }).filter(Boolean),
-      materials: lines(F.materials.value).map((l) => { const [t, u] = l.split("|").map((x) => x.trim()); return u ? { title: t, url: u } : null; }).filter(Boolean) };
+      hidden: !!(F.hidden && F.hidden.checked), materials: lines(F.materials.value).map((l) => { const [t, u] = l.split("|").map((x) => x.trim()); return u ? { title: t, url: u } : null; }).filter(Boolean) };
     const i = data.ethers.findIndex((e) => e.id === obj.id); if (i >= 0) data.ethers[i] = obj; else data.ethers.push(obj);
     await persist(); renderEthers(); $("#eNew").click(); toast("Эфир сохранён. Чтобы он появился на сайте, опубликуйте изменения во вкладке «🚀 Публикация и настройки»");
   };

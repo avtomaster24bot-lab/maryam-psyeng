@@ -11,8 +11,19 @@
 <form id="mf"><div style="position:relative;margin-bottom:12px"><input id="mk" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" type="password" placeholder="Введите мастер-ключ" style="text-align:center;padding-right:44px;margin-bottom:0"><button type="button" id="mkToggle" aria-label="Показать ключ" title="Показать ключ" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:0;cursor:pointer;font-size:18px;padding:6px;line-height:1;opacity:.7">👁️</button></div><button class="btn btn-plum" style="width:100%" id="mbtn">Войти</button></form><div id="merr"></div></div></div>
 <main id="adm" style="display:none"><div class="wrap" style="padding-bottom:60px">
 <div id="recBanner" class="note" style="display:none;margin:18px 0 0;background:#fde9c9">🛟 <b>Вы вошли по резервному коду.</b> Задайте новый мастер-ключ (вкладка «🚀 Публикация и настройки» → «Сменить мастер-ключ»), опубликуйте изменения и сохраните новый ключ в надёжном месте. <button type="button" class="btn btn-ghost btn-sm" id="recGo" style="margin-left:8px">Задать мастер-ключ →</button></div>
+<details class="card" id="adminGuide" style="margin:14px 0 12px;padding:12px 18px"><summary style="cursor:pointer;font-weight:700">❓ Шпаргалка по админке — что где находится и как пользоваться</summary>
+<ul style="margin:10px 0 4px;padding-left:20px;font-size:14px;line-height:1.55">
+<li><b>🔑 Ключи доступа</b> — выдать клиенту ключ на всю базу или на отдельные эфиры (работает сразу, без публикации); здесь же можно сменить общий ключ.</li>
+<li><b>🎬 База эфиров</b> — добавить, поправить или скрыть эфир (👁 / 🙈). После правок нажмите «Опубликовать» во вкладке «🚀 Публикация и настройки».</li>
+<li><b>📝 Посты</b> — одобрить черновик, поправить текст или картинку, создать новый пост. Работает сразу; то же можно делать в боте @Maryam_PsyEng_Bot.</li>
+<li><b>✨ План цитат</b> — 30 цитат на месяц с предпросмотром карточки. Нажмите «💾 Сохранить план» — в 06:00 МСК бот возьмёт цитату дня оттуда.</li>
+<li><b>💰 Цены</b> — сменить цену или скрыть тариф; на сайте обновляется сразу.</li>
+<li><b>⚙️ Сайт и темы</b> — добавить или скрыть темы, включить или выключить разделы главной страницы и ежедневные черновики; обновляется сразу после «💾 Сохранить настройки сайта».</li>
+<li><b>🗓 Контент-план</b>, <b>✍️ Генератор постов</b>, <b>📱 Stories</b>, <b>🎞 Заставка и финал</b> — идеи и заготовки для публикаций: план на 4 недели, тексты, картинки для Stories и команда обработки видео.</li>
+<li><b>🚀 Публикация и настройки</b> — опубликовать изменения базы, сменить мастер-ключ, посмотреть резервные коды.</li>
+</ul></details>
 <div class="tabs" id="tabs">
-<button data-p="keys" class="on">🔑 Ключи доступа</button><button data-p="ethers">🎬 База эфиров</button><button data-p="posts">📝 Посты</button><button data-p="quotes">✨ План цитат</button><button data-p="prices">💰 Цены</button><button data-p="plan">🗓 Контент-план</button><button data-p="gen">✍️ Генератор постов</button><button data-p="stories">📱 Stories 9:16</button><button data-p="video">🎞 Заставка и финал</button><button data-p="pub">🚀 Публикация и настройки</button></div>
+<button data-p="keys" class="on">🔑 Ключи доступа</button><button data-p="ethers">🎬 База эфиров</button><button data-p="posts">📝 Посты</button><button data-p="quotes">✨ План цитат</button><button data-p="prices">💰 Цены</button><button data-p="site">⚙️ Сайт и темы</button><button data-p="plan">🗓 Контент-план</button><button data-p="gen">✍️ Генератор постов</button><button data-p="stories">📱 Stories 9:16</button><button data-p="video">🎞 Заставка и финал</button><button data-p="pub">🚀 Публикация и настройки</button></div>
 <div id="dirty" class="note" style="display:none;margin-bottom:16px">⚠️ Есть неопубликованные изменения. Откройте вкладку <b>«Публикация»</b> и нажмите «Опубликовать» (или скачайте access.json).</div>
 
 <div class="pane on" id="p-keys"><div class="grid g2">
@@ -43,6 +54,7 @@
 <div class="row" style="margin-top:6px;align-items:center"><small id="upTxt"></small><button type="button" class="btn btn-ghost btn-sm" id="upCancel" style="flex:0">Отмена</button></div></div>
 <div id="upDone"></div></div>
 <label>Кратко</label><textarea name="summary"></textarea><label>Тезисы (каждый с новой строки)</label><textarea name="points"></textarea>
+<label style="font-weight:400;display:flex;gap:8px;align-items:center;margin:4px 0 12px"><input type="checkbox" name="hidden" style="width:auto;margin:0"> 🙈 Скрыть эфир в базе (клиенты его не увидят; в админке он остаётся)</label>
 <label>Таймкоды (строка: 00:00 Описание)</label><textarea name="timecodes" class="mono" placeholder="00:00 Вступление&#10;12:30 Практика"></textarea>
 <label>Материалы (строка: Название | ссылка)</label><textarea name="materials"></textarea>
 <div class="row"><button class="btn btn-gold" type="submit" id="eSave">💾 Сохранить эфир</button><button class="btn btn-ghost" type="button" id="eNew">Очистить</button></div><p style="font-size:13px;color:var(--muted);margin:8px 0 0">После сохранения нажмите «🚀 Опубликовать на GitHub» во вкладке «🚀 Публикация и настройки» (или скачайте access.json и загрузите его в GitHub).</p></form>
@@ -69,6 +81,7 @@
     <div id="poFilters" class="tabs" style="margin:8px 0"><button data-f="open" class="on">Ожидают</button><button data-f="published">Опубликованные</button><button data-f="cancelled">Отменённые</button><button data-f="superseded">Заменённые</button><button data-f="all">Все</button></div>
     <div id="poMsg" style="margin:8px 0;font-size:14px"></div><div id="poList"></div></div></div>
     <div class="pane" id="p-quotes"></div>
+<div class="pane" id="p-site"></div>
 <div class="pane" id="p-prices"><div class="card"><div class="row"><h3 style="margin:0">💰 Цены на сайте</h3><span id="prUpdated" style="font-size:13px;color:var(--muted)"></span></div>
 <p style="color:var(--muted)">Впишите цену так, как она должна выглядеть на сайте: например <b>3 500 ₽</b> или <b>15 000 ₸</b>. Пустое поле — «Цена уточняется». Изменения появляются на главной странице сразу после сохранения.</p>
 <h4 style="margin:16px 0 4px">База эфиров</h4><div id="prBase"></div>
@@ -134,8 +147,9 @@
 <div id="mcHint" style="font-size:13px;color:var(--muted);min-height:20px;margin-bottom:8px"></div><button class="btn btn-ghost" id="mcApply">Применить свой мастер-ключ</button><div id="mcMsg" style="margin-top:12px"></div></div>
 </div></div>
 </div></main>
-<script src="assets/js/config.js?v=1797595800"></script><script src="assets/js/common.js?v=1797595800"></script><script src="assets/js/vault.js?v=1797595800"></script><script src="assets/js/content.js?v=1797595800"></script><script src="assets/js/stories.js?v=1797595800"></script><script src="assets/js/admin-sync.js?v=20261219"></script><script src="assets/js/admin.js?v=20261219c"></script>
+<script src="assets/js/config.js?v=20261219d"></script><script src="assets/js/common.js?v=1797595800"></script><script src="assets/js/vault.js?v=1797595800"></script><script src="assets/js/content.js?v=1797595800"></script><script src="assets/js/stories.js?v=1797595800"></script><script src="assets/js/admin-sync.js?v=20261219"></script><script src="assets/js/admin.js?v=20261219d"></script>
 <script src="assets/js/admin-card.js?v=20261219"></script><script src="assets/js/admin-posts.js?v=20261219"></script>
 <script src="assets/js/admin-prices.js?v=20261219"></script>
 <script src="assets/js/admin-quotes.js?v=20261219b"></script>
+<script src="assets/js/admin-site.js?v=20261219d"></script>
 </body></html>
